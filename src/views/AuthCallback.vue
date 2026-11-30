@@ -24,9 +24,9 @@ onMounted(async () => {
   const avatar = extractSingleQueryParam(route.query.avatar)
   const passport = extractSingleQueryParam(route.query.passaporte)
 
-  // Remove imediatamente code/token e metadados da URL e do histórico do navegador
+  // Remove imediatamente code/token e metadados da URL preservando o state do vue-router
   if (window.location.search) {
-    window.history.replaceState({}, document.title, window.location.pathname)
+    window.history.replaceState(window.history.state, document.title, window.location.pathname)
   }
 
   if (code) {
