@@ -1,29 +1,16 @@
 import { ref } from 'vue'
 import type { HistoryRecord, WebhookPayload } from '../types'
-import { sanitizePositiveIntegerString } from '../utils/inputHelpers'
+import { sanitizeWebhookPayload } from '../services/webhookService'
 
 const HISTORY_STORAGE_KEY = 'alta_repair_history'
 const MAX_HISTORY_RECORDS = 100
-
-function isNonNegativeInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
 
 function isValidSyncStatus(value: unknown): value is NonNullable<HistoryRecord['syncStatus']> {
   return value === 'pending' || value === 'success' || value === 'error'
 }
 
 function isValidWebhookPayload(value: unknown): value is WebhookPayload {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const candidate = value as Record<string, unknown>
-
-  return (
-    sanitizePositiveIntegerString(candidate.passportId) !== '' &&
-    isNonNegativeInteger(candidate.kitAvancadoQty) &&
-    isNonNegativeInteger(candidate.ceraDeluxeQty) &&
-    isNonNegativeInteger(candidate.ceraPremiumQty) &&
-    isNonNegativeInteger(candidate.ceraSimplesQty)
-  )
+  return sanitizeWebhookPayload(value) !== null
 }
 
 function isValidHistoryRecord(value: unknown): value is HistoryRecord {
@@ -82,16 +69,16 @@ function readHistoryFromStorage(): HistoryRecord[] {
           recoveredPending = true
         }
 
+        const sanitizedPayload =
+          record.webhookPayload !== undefined
+            ? (sanitizeWebhookPayload(record.webhookPayload) ?? undefined)
+            : undefined
+
         return {
           ...record,
           passportId: String(record.passportId),
           syncStatus: nextStatus,
-          webhookPayload: record.webhookPayload
-            ? {
-                ...record.webhookPayload,
-                passportId: sanitizePositiveIntegerString(record.webhookPayload.passportId),
-              }
-            : undefined,
+          webhookPayload: sanitizedPayload,
         }
       })
 
