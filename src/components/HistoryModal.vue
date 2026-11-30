@@ -64,7 +64,7 @@ const copiarTexto = async (text: string, tipo: string) => {
               </span>
               <span v-else-if="record.syncStatus === 'error'" class="px-2 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-widest bg-red-100 text-red-600 dark:bg-red-500/10 dark:text-red-400 border border-red-200 dark:border-red-500/20 flex items-center gap-1">
                 Falhou
-                <button v-if="isAuthenticated" @click="emit('resend', record)" class="ml-1 hover:text-red-800 dark:hover:text-red-300 underline underline-offset-2">Reenviar</button>
+                <button v-if="isAuthenticated && record.webhookPayload" @click="emit('resend', record)" class="ml-1 hover:text-red-800 dark:hover:text-red-300 underline underline-offset-2">Reenviar</button>
               </span>
               
               <span class="text-xs font-bold text-slate-400">{{ record.time }}</span>

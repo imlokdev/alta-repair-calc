@@ -31,20 +31,26 @@ interface CartSnapshot {
   kmValue: string
 }
 
-interface UnauthorizedError {
-  status: 401
-  message: string
+class WebhookHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'WebhookHttpError'
+    this.status = status
+  }
 }
 
-const isUnauthorizedError = (error: unknown): error is UnauthorizedError => {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    (error as { status?: unknown }).status === 401 &&
-    'message' in error &&
-    typeof (error as { message?: unknown }).message === 'string'
-  )
+const extractErrorMessage = (raw: unknown): string => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return ''
+  const message = (raw as Record<string, unknown>).message
+  return typeof message === 'string' ? message.trim() : ''
+}
+
+const parseWebhookErrorResponse = async (response: Response): Promise<WebhookHttpError> => {
+  const rawError: unknown = await response.json().catch(() => null)
+  const serverMessage = extractErrorMessage(rawError)
+  return new WebhookHttpError(response.status, serverMessage)
 }
 
 const sanitizePositiveIntegerString = (value: unknown): string => {
@@ -412,11 +418,92 @@ const openHistoryWithHighlight = (id: number) => {
   showModal.value = true
 }
 
-const updateRecordStatus = (id: number, status: 'success' | 'error') => {
+const updateRecordStatus = (
+  id: number,
+  status: 'success' | 'error',
+  options?: { dropPayload?: boolean }
+) => {
   const record = history.value.find(r => r.id === id)
   if (record) {
     record.syncStatus = status
+    if (options?.dropPayload) {
+      record.webhookPayload = undefined
+    }
     persistHistory()
+  }
+}
+
+const handleWebhookError = (
+  recordId: number,
+  error: unknown,
+  cartSnapshot?: CartSnapshot
+): void => {
+  if (error instanceof WebhookHttpError) {
+    if (error.status === 401) {
+      updateRecordStatus(recordId, 'error')
+      clearAuthSession()
+
+      if (cartSnapshot) {
+        try {
+          localStorage.setItem(FAILED_CART_STORAGE_KEY, JSON.stringify(cartSnapshot))
+        } catch {
+          // Ignora falha de cota no backup de carrinho
+        }
+      }
+
+      const fallbackMessage = 'Sessão inválida ou sem permissão.'
+      reloginMessage.value = (error.message || fallbackMessage).replace(
+        /^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/,
+        ''
+      )
+      showReloginModal.value = true
+      return
+    }
+
+    if (error.status === 429) {
+      updateRecordStatus(recordId, 'error')
+      addToast({
+        type: 'error',
+        title: 'Muitas Requisições',
+        message: error.message || 'Limite de envios atingido. Aguarde alguns instantes e reenvie pelo histórico.',
+      })
+      return
+    }
+
+    if (error.status >= 400 && error.status < 500) {
+      updateRecordStatus(recordId, 'error', { dropPayload: true })
+      addToast({
+        type: 'error',
+        title: 'Envio Rejeitado',
+        message:
+          error.message ||
+          `O servidor rejeitou o envio (HTTP ${error.status}). Copie os textos manualmente no histórico.`,
+      })
+      return
+    }
+
+    updateRecordStatus(recordId, 'error')
+    addToast({
+      type: 'error',
+      title: 'Erro no Servidor',
+      message: 'O servidor apresentou instabilidade. Você pode tentar reenviar pelo histórico.',
+    })
+    return
+  }
+
+  updateRecordStatus(recordId, 'error')
+  if (isTimeoutError(error)) {
+    addToast({
+      type: 'error',
+      title: 'Tempo Esgotado',
+      message: 'O servidor demorou para responder. Reenvie pelo histórico.',
+    })
+  } else {
+    addToast({
+      type: 'error',
+      title: 'Erro de Sincronização',
+      message: 'Falha ao enviar para o Discord. Você pode tentar reenviar no histórico.',
+    })
   }
 }
 
@@ -521,34 +608,12 @@ const handleFinalizar = (): void => {
     })
       .then(async (response) => {
         if (!response.ok) {
-          if (response.status === 401) {
-            const errorData = await response.json().catch(() => ({}))
-            const serverMsg = typeof errorData?.message === 'string' ? errorData.message : ''
-            throw { status: 401, message: serverMsg || 'Sessão inválida ou sem permissão.' } satisfies UnauthorizedError
-          }
-          throw new Error('Falha no servidor')
+          throw await parseWebhookErrorResponse(response)
         }
         updateRecordStatus(recordId, 'success')
       })
       .catch((error: unknown) => {
-        updateRecordStatus(recordId, 'error')
-
-        if (isUnauthorizedError(error)) {
-          clearAuthSession()
-
-          try {
-            localStorage.setItem(FAILED_CART_STORAGE_KEY, JSON.stringify(cartSnapshot))
-          } catch {
-            // Ignora falha de cota no backup de carrinho
-          }
-
-          reloginMessage.value = error.message.replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
-          showReloginModal.value = true
-        } else if (isTimeoutError(error)) {
-          addToast({ type: 'error', title: 'Tempo Esgotado', message: 'O servidor demorou para responder. Reenvie pelo histórico.' })
-        } else {
-          addToast({ type: 'error', title: 'Erro de Sincronização', message: 'Falha ao enviar para o Discord. Você pode tentar reenviar no histórico.' })
-        }
+        handleWebhookError(recordId, error, cartSnapshot)
       })
   }
 }
@@ -585,27 +650,13 @@ const handleResend = (record: HistoryRecord) => {
   })
     .then(async (response) => {
       if (!response.ok) {
-        if (response.status === 401) {
-          const errorData = await response.json().catch(() => ({}))
-          const serverMsg = typeof errorData?.message === 'string' ? errorData.message : ''
-          throw { status: 401, message: serverMsg || 'Sessão inválida' } satisfies UnauthorizedError
-        }
-        throw new Error('Falha')
+        throw await parseWebhookErrorResponse(response)
       }
       updateRecordStatus(record.id, 'success')
       addToast({ type: 'success', title: 'Reenviado', message: 'Log enviado com sucesso para o Discord!' })
     })
     .catch((error: unknown) => {
-      updateRecordStatus(record.id, 'error')
-      if (isUnauthorizedError(error)) {
-        clearAuthSession()
-        reloginMessage.value = error.message.replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
-        showReloginModal.value = true
-      } else if (isTimeoutError(error)) {
-        addToast({ type: 'error', title: 'Tempo Esgotado', message: 'O servidor demorou para responder. Tente novamente.' })
-      } else {
-        addToast({ type: 'error', title: 'Erro', message: 'O servidor não respondeu. Tente novamente mais tarde.' })
-      }
+      handleWebhookError(record.id, error)
     })
 }
 
