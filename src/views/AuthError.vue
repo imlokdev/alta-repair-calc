@@ -3,46 +3,33 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AUTH_ERROR_MESSAGES,
-  isAuthErrorCode,
   redirectToDiscordLogin,
+  resolveKnownApiErrorCode,
 } from '../services/authService'
-
-const MAX_EXTERNAL_ERROR_LENGTH = 200
-const SUSPICIOUS_LINK_PATTERN =
-  /(?:https?:\/\/|www\.|mailto:|javascript:|data:|[a-z0-9-]+\.(?:com|net|org|io|gg|xyz|app|dev|br|me|co)\b)/i
 
 const route = useRoute()
 const router = useRouter()
 const localError = ref<string>('')
 
-const sanitizeExternalMessage = (raw: unknown): string => {
-  if (typeof raw !== 'string') return ''
-
-  const cleaned = raw
-    .replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-
-  if (!cleaned || cleaned.length > MAX_EXTERNAL_ERROR_LENGTH) return ''
-  if (SUSPICIOUS_LINK_PATTERN.test(cleaned)) return ''
-
-  return cleaned
-}
-
 const errorMessage = computed(() => {
   if (localError.value) return localError.value
 
   const rawCode = route.query.code
-  const trimmedCode = typeof rawCode === 'string' ? rawCode.trim() : ''
-  if (isAuthErrorCode(trimmedCode)) {
-    return AUTH_ERROR_MESSAGES[trimmedCode]
+  if (typeof rawCode === 'string') {
+    const mappedCode = resolveKnownApiErrorCode(rawCode)
+    if (mappedCode) {
+      return AUTH_ERROR_MESSAGES[mappedCode]
+    }
   }
 
-  // Compatibilidade com redirecionamento direto da API (/auth/error?message=...)
-  const sanitizedApiMessage = sanitizeExternalMessage(route.query.message)
-  if (sanitizedApiMessage) {
-    return sanitizedApiMessage
+  // Compatibilidade temporária com redirects da API (/auth/error?message=...):
+  // aceita apenas códigos/prefixos conhecidos na allowlist, descartando texto livre
+  const rawMessage = route.query.message
+  if (typeof rawMessage === 'string') {
+    const mappedFromMessage = resolveKnownApiErrorCode(rawMessage)
+    if (mappedFromMessage) {
+      return AUTH_ERROR_MESSAGES[mappedFromMessage]
+    }
   }
 
   return AUTH_ERROR_MESSAGES.unknown
