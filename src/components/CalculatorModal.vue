@@ -53,6 +53,10 @@ const handleWeightInput = (e: Event, type: 'current' | 'max'): void => {
     val = `${parts[0] ?? ''}.${parts.slice(1).join('')}`
   }
 
+  if (e.target.value !== val) {
+    e.target.value = val
+  }
+
   if (type === 'current') weightCurrent.value = val
   else weightMax.value = val
 }
