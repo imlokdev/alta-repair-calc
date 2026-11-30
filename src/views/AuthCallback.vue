@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useRoute, useRouter, type LocationQueryValue } from 'vue-router'
-import { exchangeOAuthCode, saveAuthSession } from '../services/authService'
+import { AuthError, exchangeOAuthCode, saveAuthSession } from '../services/authService'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,9 +39,9 @@ onMounted(async () => {
         passport,
       })
       await router.replace('/')
-    } catch (error) {
+    } catch (error: unknown) {
       const message =
-        error instanceof Error && error.message
+        error instanceof AuthError && error.message
           ? error.message
           : 'Não foi possível concluir a autenticação. Tente novamente.'
 

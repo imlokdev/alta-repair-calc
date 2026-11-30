@@ -29,9 +29,18 @@ export interface SaveAuthSessionInput {
   passport?: string
 }
 
-interface OAuthExchangeResponse {
-  access_token?: unknown
-  message?: unknown
+export class AuthError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AuthError'
+  }
+}
+
+function toJsonRecord(raw: unknown): Record<string, unknown> {
+  if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>
+  }
+  return {}
 }
 
 export function sanitizeAvatarUrl(rawUrl?: string | null): string {
@@ -113,7 +122,7 @@ export function redirectToDiscordLogin(): void {
 export async function exchangeOAuthCode(code: string): Promise<string> {
   const trimmedCode = code.trim()
   if (!trimmedCode) {
-    throw new Error('Código de autenticação ausente ou inválido.')
+    throw new AuthError('Código de autenticação ausente ou inválido.')
   }
 
   let response: Response
@@ -132,29 +141,31 @@ export async function exchangeOAuthCode(code: string): Promise<string> {
     })
   } catch (error) {
     if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error('Tempo esgotado ao validar seu login. Tente novamente.')
+      throw new AuthError('Tempo esgotado ao validar seu login. Tente novamente.')
     }
-    throw new Error('Não foi possível conectar ao servidor de autenticação. Tente novamente.')
+    throw new AuthError('Não foi possível conectar ao servidor de autenticação. Tente novamente.')
   }
 
-  const payload: OAuthExchangeResponse = await response.json().catch(() => ({}))
+  const rawPayload: unknown = await response.json().catch(() => null)
+  const payload = toJsonRecord(rawPayload)
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new Error('O código de autenticação expirou ou já foi utilizado. Faça login novamente.')
+      throw new AuthError('O código de autenticação expirou ou já foi utilizado. Faça login novamente.')
     }
     if (response.status === 429) {
-      throw new Error('Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.')
+      throw new AuthError('Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.')
     }
     if (typeof payload.message === 'string' && payload.message.trim()) {
-      throw new Error(payload.message.trim())
+      throw new AuthError(payload.message.trim())
     }
-    throw new Error('Falha ao concluir a autenticação com o servidor.')
+    throw new AuthError('Falha ao concluir a autenticação com o servidor.')
   }
 
-  if (typeof payload.access_token !== 'string' || !payload.access_token.trim()) {
-    throw new Error('Resposta inválida do servidor de autenticação.')
+  const accessToken = payload.access_token
+  if (typeof accessToken !== 'string' || !accessToken.trim()) {
+    throw new AuthError('Resposta inválida do servidor de autenticação.')
   }
 
-  return payload.access_token.trim()
+  return accessToken.trim()
 }
