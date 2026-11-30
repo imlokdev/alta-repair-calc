@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { formatCurrency } from '../formatters'
 import {
   parsePositiveKm,
@@ -34,24 +34,24 @@ describe('inputHelpers', () => {
   })
 
   it('bloqueia caracteres inválidos mas preserva atalhos com modificadores', () => {
-    const blockedEvent = {
+    const blockedEvent = new KeyboardEvent('keydown', {
       key: '-',
       ctrlKey: false,
       metaKey: false,
       altKey: false,
-      preventDefault: vi.fn(),
-    } as unknown as KeyboardEvent
+      cancelable: true,
+    })
     preventInvalidChars(blockedEvent)
-    expect(blockedEvent.preventDefault).toHaveBeenCalledOnce()
+    expect(blockedEvent.defaultPrevented).toBe(true)
 
-    const zoomShortcutEvent = {
+    const zoomShortcutEvent = new KeyboardEvent('keydown', {
       key: '-',
       ctrlKey: true,
       metaKey: false,
       altKey: false,
-      preventDefault: vi.fn(),
-    } as unknown as KeyboardEvent
+      cancelable: true,
+    })
     preventInvalidChars(zoomShortcutEvent)
-    expect(zoomShortcutEvent.preventDefault).not.toHaveBeenCalled()
+    expect(zoomShortcutEvent.defaultPrevented).toBe(false)
   })
 })
