@@ -14,14 +14,25 @@ const emit = defineEmits<{
   (e: 'finalize'): void;
 }>()
 
-const preventInvalidChars = (e: KeyboardEvent): void => {
-  if (['e', 'E', '+', '-', '.', ','].includes(e.key)) e.preventDefault()
-}
-
 const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
-  const target = event.target as HTMLInputElement
-  const digitsOnly = target.value.replace(/\D/g, '')
-  target.value = digitsOnly
+  if (!(event.target instanceof HTMLInputElement)) return
+
+  const target = event.target
+  const rawValue = target.value
+  const digitsOnly = rawValue.replace(/\D/g, '')
+
+  if (rawValue !== digitsOnly) {
+    const cursorPos = target.selectionStart
+    const removedBeforeCursor =
+      cursorPos !== null ? rawValue.slice(0, cursorPos).replace(/\d/g, '').length : 0
+
+    target.value = digitsOnly
+
+    if (cursorPos !== null) {
+      const nextCursor = Math.max(0, cursorPos - removedBeforeCursor)
+      target.setSelectionRange(nextCursor, nextCursor)
+    }
+  }
 
   if (model === 'km') {
     kmValue.value = digitsOnly
@@ -65,7 +76,6 @@ const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
               pattern="[0-9]*"
               :value="kmValue"
               @input="handleNumericInput('km', $event)"
-              @keydown="preventInvalidChars" 
               placeholder="KM" 
               class="no-spin-button w-full h-full px-2 text-xs font-bold text-center uppercase tracking-widest rounded-xl bg-white dark:bg-[#151822] border border-slate-200 dark:border-gray-800 text-slate-800 dark:text-gray-200 focus:border-[#ffca28] placeholder:text-slate-400 outline-none transition-all shadow-sm"
             >
@@ -79,7 +89,6 @@ const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
               pattern="[0-9]*"
               :value="passportId"
               @input="handleNumericInput('passport', $event)"
-              @keydown="preventInvalidChars" 
               @keyup.enter="emit('finalize')" 
               :placeholder="showPassportWarning ? 'INFORME O ID!' : 'PASSAPORTE'" 
               :class="['no-spin-button w-full h-full px-4 text-xs font-bold text-center uppercase tracking-widest rounded-xl bg-white dark:bg-[#151822] outline-none transition-all shadow-sm', showPassportWarning ? 'border-2 border-red-500 text-red-500 placeholder:text-red-400 animate-pulse' : 'border border-slate-200 dark:border-gray-800 text-slate-800 dark:text-gray-200 focus:border-[#ffca28] placeholder:text-slate-400']"
