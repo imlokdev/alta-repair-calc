@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
+  AUTH_STORAGE_KEYS,
   AUTH_UPDATED_EVENT,
   clearAuthSession,
   getAuthSession,
@@ -8,11 +9,19 @@ import {
   type AuthSession,
 } from '../services/authService'
 
+const AUTH_STORAGE_KEY_SET = new Set<string>(Object.values(AUTH_STORAGE_KEYS))
+
 const session = ref<AuthSession>(getAuthSession())
 let subscriberCount = 0
 
 function syncAuth(): void {
   session.value = getAuthSession()
+}
+
+function handleStorage(event: StorageEvent): void {
+  if (event.key === null || AUTH_STORAGE_KEY_SET.has(event.key)) {
+    syncAuth()
+  }
 }
 
 export function useAuth() {
@@ -22,7 +31,7 @@ export function useAuth() {
     syncAuth()
     if (subscriberCount === 0) {
       window.addEventListener(AUTH_UPDATED_EVENT, syncAuth)
-      window.addEventListener('storage', syncAuth)
+      window.addEventListener('storage', handleStorage)
     }
     subscriberCount++
     isSubscribed = true
@@ -34,7 +43,7 @@ export function useAuth() {
     subscriberCount = Math.max(0, subscriberCount - 1)
     if (subscriberCount === 0) {
       window.removeEventListener(AUTH_UPDATED_EVENT, syncAuth)
-      window.removeEventListener('storage', syncAuth)
+      window.removeEventListener('storage', handleStorage)
     }
   })
 
