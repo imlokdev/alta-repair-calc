@@ -9,6 +9,7 @@ import {
   getAuthToken,
   redirectToDiscordLogin,
 } from '../services/authService'
+import { applyTheme, getStoredThemeIsDark } from '../utils/theme'
 
 import MechanicsSidebar from '../components/MechanicsSidebar.vue'
 import CartSidebar from '../components/CartSidebar.vue'
@@ -224,7 +225,7 @@ const passportId = ref<string>('')
 const kmValue = ref<string>('')
 const showPassportWarning = ref<boolean>(false)
 const history = ref<HistoryRecord[]>([])
-const isDarkMode = ref<boolean>(true)
+const isDarkMode = ref<boolean>(getStoredThemeIsDark())
 const showModal = ref<boolean>(false)
 const showCalculator = ref<boolean>(false)
 const highlightedRecordId = ref<number | null>(null)
@@ -296,7 +297,7 @@ const checkFailedCart = () => {
 }
 
 onMounted(() => {
-  toggleTheme(true)
+  isDarkMode.value = applyTheme(getStoredThemeIsDark(), false)
   syncAuth()
 
   window.addEventListener(AUTH_UPDATED_EVENT, syncAuth)
@@ -333,8 +334,7 @@ watch(kmValue, (newVal) => {
 })
 
 const toggleTheme = (dark?: boolean): void => {
-  isDarkMode.value = dark ?? !isDarkMode.value
-  isDarkMode.value ? document.documentElement.classList.add('dark') : document.documentElement.classList.remove('dark')
+  isDarkMode.value = applyTheme(dark ?? !isDarkMode.value, true)
 }
 
 const addToast = (toast: Omit<ToastMessage, 'id'>) => {
