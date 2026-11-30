@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { mechanicsItems, categories } from '../data/mechanics'
 import type { HistoryRecord, MechanicItem, ToastMessage } from '../types'
 import { API_ENDPOINTS, API_TIMEOUT_MS, getApiBaseUrl } from '../config/api'
@@ -166,6 +166,7 @@ const isCartPinned = ref<boolean>(false)
 // Estados dos Toasts
 const toasts = ref<ToastMessage[]>([])
 let toastCounter = 0
+let isRestoringCart = false
 
 const persistHistory = (): void => {
   if (history.value.length > MAX_HISTORY_RECORDS) {
@@ -199,11 +200,17 @@ const checkFailedCart = () => {
       clickable: false,
       action: {
         label: 'Restaurar Carrinho',
-        onClick: () => {
-          kmValue.value = failedCart.kmValue
-          passportId.value = failedCart.passportId
-          for (const item of mechanicsItems) {
-            quantities.value[item.id] = failedCart.quantities[item.id] ?? 0
+        onClick: async () => {
+          isRestoringCart = true
+          try {
+            kmValue.value = failedCart.kmValue
+            passportId.value = failedCart.passportId
+            for (const item of mechanicsItems) {
+              quantities.value[item.id] = failedCart.quantities[item.id] ?? 0
+            }
+            await nextTick()
+          } finally {
+            isRestoringCart = false
           }
           localStorage.removeItem(FAILED_CART_STORAGE_KEY)
           addToast({ type: 'success', title: 'Restaurado', message: 'Itens adicionados de volta ao carrinho!' })
@@ -239,6 +246,7 @@ watch(isCartPinned, (newVal) => localStorage.setItem('alta_repair_cart_pinned', 
 watch(passportId, () => { if (passportId.value) showPassportWarning.value = false })
 
 watch(kmValue, (newVal) => {
+  if (isRestoringCart) return
   const km = Number(newVal)
   if (km > 0) {
     if ((quantities.value[GUINCHO_ITEM_ID] ?? 0) === 0) {
