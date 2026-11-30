@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { mechanicsItems, categories } from '../data/mechanics'
-import type { HistoryRecord, MechanicItem, ToastMessage, WebhookPayload } from '../types'
+import type { CatalogCategory, HistoryRecord, MechanicItem, ToastMessage, WebhookPayload } from '../types'
 import { API_ENDPOINTS, API_TIMEOUT_MS, getApiBaseUrl } from '../config/api'
 import {
   AUTH_UPDATED_EVENT,
@@ -214,7 +214,7 @@ const readFailedCartFromStorage = (): CartSnapshot | null => {
   }
 }
 
-const activeCategory = ref<string>('KIT\'s')
+const activeCategory = ref<CatalogCategory | ''>('KIT\'s')
 const searchQuery = ref<string>('')
 const quantities = ref<Record<string, number>>(
   mechanicsItems.reduce((acc, item) => ({ ...acc, [item.id]: 0 }), {})
@@ -713,7 +713,7 @@ const handleLogin = () => {
       <div class="flex-1 overflow-y-auto custom-scrollbar pr-2 pb-6 flex flex-col">
         <section v-if="filteredItems.length > 0"
           class="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-6 content-start mb-auto">
-          <ServiceCard v-for="item in filteredItems" :key="item.id" :item="item" :quantity="quantities[item.id]"
+          <ServiceCard v-for="item in filteredItems" :key="item.id" :item="item" :quantity="quantities[item.id] ?? 0"
             @updateQuantity="updateQuantity" />
         </section>
         <div v-else class="text-slate-500 dark:text-gray-500 text-sm mt-10 mb-auto">Nenhum serviço encontrado.</div>

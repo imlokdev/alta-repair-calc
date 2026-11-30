@@ -19,7 +19,7 @@ const emit = defineEmits<{
 const isOpen = ref(false)
 const cartRef = ref<HTMLElement | null>(null)
 
-const cartItems = computed(() => props.items.filter(item => props.quantities[item.id] > 0))
+const cartItems = computed(() => props.items.filter(item => (props.quantities[item.id] ?? 0) > 0))
 
 const togglePin = () => {
   const newPinnedState = !props.pinned
@@ -146,7 +146,7 @@ const onBlur = (itemId: string, event: Event) => {
             class="flex items-center gap-0.5 bg-white dark:bg-[#151822] p-1 rounded-lg border border-slate-200 dark:border-transparent shadow-sm">
             <button @click="emit('updateQuantity', item.id, -1)"
               class="w-6 h-6 rounded text-slate-500 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-[#1e2330] transition font-bold text-sm flex items-center justify-center">-</button>
-            <input type="number" :value="quantities[item.id]" @input="onInput(item.id, $event)"
+            <input type="number" :value="quantities[item.id] ?? 0" @input="onInput(item.id, $event)"
               @blur="onBlur(item.id, $event)" @keydown="preventInvalidChars"
               class="w-8 text-center bg-transparent text-[11px] font-black text-slate-800 dark:text-white outline-none no-spin-button">
             <button @click="emit('updateQuantity', item.id, 1)"

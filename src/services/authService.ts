@@ -29,10 +29,41 @@ export interface SaveAuthSessionInput {
   passport?: string
 }
 
+export type AuthErrorCode =
+  | 'invalid_code'
+  | 'expired_code'
+  | 'rate_limited'
+  | 'timeout'
+  | 'network'
+  | 'invalid_response'
+  | 'storage_failed'
+  | 'server_error'
+  | 'unknown'
+
+export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
+  invalid_code: 'Código de autenticação ausente ou inválido.',
+  expired_code: 'O código de autenticação expirou ou já foi utilizado. Faça login novamente.',
+  rate_limited: 'Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.',
+  timeout: 'Tempo esgotado ao validar seu login. Tente novamente.',
+  network: 'Não foi possível conectar ao servidor de autenticação. Tente novamente.',
+  invalid_response: 'Resposta inválida do servidor de autenticação.',
+  storage_failed:
+    'Não foi possível salvar sua sessão no navegador. Verifique o espaço disponível ou as permissões de armazenamento.',
+  server_error: 'Falha ao concluir a autenticação com o servidor.',
+  unknown: 'Ocorreu um erro desconhecido durante a autenticação. Verifique sua conta e tente novamente.',
+}
+
+export function isAuthErrorCode(value: string): value is AuthErrorCode {
+  return Object.hasOwn(AUTH_ERROR_MESSAGES, value)
+}
+
 export class AuthError extends Error {
-  constructor(message: string) {
-    super(message)
+  readonly code: AuthErrorCode
+
+  constructor(code: AuthErrorCode, message?: string) {
+    super(message || AUTH_ERROR_MESSAGES[code])
     this.name = 'AuthError'
+    this.code = code
   }
 }
 
@@ -106,9 +137,7 @@ export function saveAuthSession(input: SaveAuthSessionInput): void {
     }
   } catch {
     clearAuthSession()
-    throw new AuthError(
-      'Não foi possível salvar sua sessão no navegador. Verifique o espaço disponível ou as permissões de armazenamento.'
-    )
+    throw new AuthError('storage_failed')
   }
 
   notifyAuthUpdated()
@@ -151,9 +180,9 @@ async function performOAuthCodeExchange(trimmedCode: string): Promise<string> {
     })
   } catch (error) {
     if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new AuthError('Tempo esgotado ao validar seu login. Tente novamente.')
+      throw new AuthError('timeout')
     }
-    throw new AuthError('Não foi possível conectar ao servidor de autenticação. Tente novamente.')
+    throw new AuthError('network')
   }
 
   const rawPayload: unknown = await response.json().catch(() => null)
@@ -161,20 +190,20 @@ async function performOAuthCodeExchange(trimmedCode: string): Promise<string> {
 
   if (!response.ok) {
     if (response.status === 401) {
-      throw new AuthError('O código de autenticação expirou ou já foi utilizado. Faça login novamente.')
+      throw new AuthError('expired_code')
     }
     if (response.status === 429) {
-      throw new AuthError('Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.')
+      throw new AuthError('rate_limited')
     }
     if (typeof payload.message === 'string' && payload.message.trim()) {
-      throw new AuthError(payload.message.trim())
+      throw new AuthError('server_error', payload.message.trim())
     }
-    throw new AuthError('Falha ao concluir a autenticação com o servidor.')
+    throw new AuthError('server_error')
   }
 
   const accessToken = payload.access_token
   if (typeof accessToken !== 'string' || !accessToken.trim()) {
-    throw new AuthError('Resposta inválida do servidor de autenticação.')
+    throw new AuthError('invalid_response')
   }
 
   return accessToken.trim()
@@ -183,7 +212,7 @@ async function performOAuthCodeExchange(trimmedCode: string): Promise<string> {
 export async function exchangeOAuthCode(code: string): Promise<string> {
   const trimmedCode = code.trim()
   if (!trimmedCode) {
-    throw new AuthError('Código de autenticação ausente ou inválido.')
+    throw new AuthError('invalid_code')
   }
 
   const existingExchange = inFlightCodeExchanges.get(trimmedCode)

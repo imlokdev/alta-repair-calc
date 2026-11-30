@@ -1,10 +1,13 @@
+export type ItemCategory = 'MECÂNICA' | "KIT's" | 'SEGURO' | 'ESTÉTICA' | 'OUTROS';
+export type CatalogCategory = Exclude<ItemCategory, 'MECÂNICA'>;
+
 export interface MechanicItem {
   id: string;
   name: string;
   outputName: string;
   price: number;
   icon: string;
-  category: string;
+  category: ItemCategory;
   isCera: boolean;
   isKit: boolean;
 }

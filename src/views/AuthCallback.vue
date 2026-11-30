@@ -21,14 +21,11 @@ const extractSingleQueryParam = (
 const redirectToAuthError = async (error: unknown): Promise<void> => {
   if (isUnmounted) return
 
-  const message =
-    error instanceof AuthError && error.message
-      ? error.message
-      : 'Não foi possível concluir a autenticação. Tente novamente.'
+  const code = error instanceof AuthError ? error.code : 'unknown'
 
   await router.replace({
     name: 'AuthError',
-    query: { message },
+    query: { code },
   })
 }
 

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { formatCurrency } from '../utils/formatters'
 
-const passportId = defineModel<string>('passportId')
-const kmValue = defineModel<string>('kmValue')
+const passportId = defineModel<string>('passportId', { default: '' })
+const kmValue = defineModel<string>('kmValue', { default: '' })
 
 defineProps<{
   grandTotal: number;
@@ -16,6 +16,18 @@ const emit = defineEmits<{
 
 const preventInvalidChars = (e: KeyboardEvent): void => {
   if (['e', 'E', '+', '-', '.', ','].includes(e.key)) e.preventDefault()
+}
+
+const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
+  const target = event.target as HTMLInputElement
+  const digitsOnly = target.value.replace(/\D/g, '')
+  target.value = digitsOnly
+
+  if (model === 'km') {
+    kmValue.value = digitsOnly
+  } else {
+    passportId.value = digitsOnly
+  }
 }
 </script>
 
@@ -48,11 +60,13 @@ const preventInvalidChars = (e: KeyboardEvent): void => {
           <div class="relative h-12 w-1/3 md:w-20 shrink-0">
             <input 
               id="kmInput" 
-              type="number" 
-              v-model="kmValue" 
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              :value="kmValue"
+              @input="handleNumericInput('km', $event)"
               @keydown="preventInvalidChars" 
               placeholder="KM" 
-              min="1" 
               class="no-spin-button w-full h-full px-2 text-xs font-bold text-center uppercase tracking-widest rounded-xl bg-white dark:bg-[#151822] border border-slate-200 dark:border-gray-800 text-slate-800 dark:text-gray-200 focus:border-[#ffca28] placeholder:text-slate-400 outline-none transition-all shadow-sm"
             >
           </div>
@@ -60,12 +74,14 @@ const preventInvalidChars = (e: KeyboardEvent): void => {
           <div class="relative h-12 flex-1 md:w-36">
             <input 
               id="passportInput" 
-              type="number" 
-              v-model="passportId" 
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              :value="passportId"
+              @input="handleNumericInput('passport', $event)"
               @keydown="preventInvalidChars" 
               @keyup.enter="emit('finalize')" 
               :placeholder="showPassportWarning ? 'INFORME O ID!' : 'PASSAPORTE'" 
-              min="1" 
               :class="['no-spin-button w-full h-full px-4 text-xs font-bold text-center uppercase tracking-widest rounded-xl bg-white dark:bg-[#151822] outline-none transition-all shadow-sm', showPassportWarning ? 'border-2 border-red-500 text-red-500 placeholder:text-red-400 animate-pulse' : 'border border-slate-200 dark:border-gray-800 text-slate-800 dark:text-gray-200 focus:border-[#ffca28] placeholder:text-slate-400']"
             >
           </div>
