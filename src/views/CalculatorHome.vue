@@ -47,6 +47,21 @@ const isUnauthorizedError = (error: unknown): error is UnauthorizedError => {
   )
 }
 
+const sanitizePositiveIntegerString = (value: unknown): string => {
+  if (typeof value !== 'string' && typeof value !== 'number') return ''
+  const trimmed = String(value).trim()
+  if (!/^\d+$/.test(trimmed)) return ''
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? trimmed : ''
+}
+
+const parsePositiveKm = (value: unknown): number => {
+  const sanitized = sanitizePositiveIntegerString(value)
+  if (!sanitized) return 0
+  const km = Number(sanitized)
+  return Number.isFinite(km) && km > 0 ? km : 0
+}
+
 const isTimeoutError = (error: unknown): boolean => {
   return error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
@@ -119,14 +134,8 @@ const readFailedCartFromStorage = (): CartSnapshot | null => {
       }
     }
 
-    const passportIdValue =
-      typeof candidate.passportId === 'string' || typeof candidate.passportId === 'number'
-        ? String(candidate.passportId)
-        : ''
-    const kmVal =
-      typeof candidate.kmValue === 'string' || typeof candidate.kmValue === 'number'
-        ? String(candidate.kmValue)
-        : ''
+    const passportIdValue = sanitizePositiveIntegerString(candidate.passportId)
+    const kmVal = sanitizePositiveIntegerString(candidate.kmValue)
 
     return {
       quantities: sanitizedQuantities,
@@ -247,8 +256,8 @@ watch(passportId, () => { if (passportId.value) showPassportWarning.value = fals
 
 watch(kmValue, (newVal) => {
   if (isRestoringCart) return
-  const km = Number(newVal)
-  if (km > 0) {
+  const km = parsePositiveKm(newVal)
+  if (Number.isFinite(km) && km > 0) {
     if ((quantities.value[GUINCHO_ITEM_ID] ?? 0) === 0) {
       quantities.value[GUINCHO_ITEM_ID] = 1
     }
@@ -285,9 +294,12 @@ const filteredItems = computed(() => {
 })
 
 const getItemUnitPrice = (item: MechanicItem): number => {
-  const km = Number(kmValue.value)
-  if (item.id === GUINCHO_ITEM_ID && km > 0) {
-    return km * KM_RATE
+  const km = parsePositiveKm(kmValue.value)
+  if (item.id === GUINCHO_ITEM_ID && Number.isFinite(km) && km > 0) {
+    const dynamicPrice = km * KM_RATE
+    if (Number.isFinite(dynamicPrice)) {
+      return dynamicPrice
+    }
   }
   return item.price
 }
@@ -351,15 +363,15 @@ const updateRecordStatus = (id: number, status: 'success' | 'error') => {
 const handleFinalizar = (): void => {
   if (grandTotal.value === 0) return
 
-  if (!passportId.value || Number(passportId.value) <= 0) {
+  const normalizedPassport = sanitizePositiveIntegerString(passportId.value)
+  if (!normalizedPassport) {
     showPassportWarning.value = true
     document.getElementById('passportInput')?.focus()
-    addToast({ type: 'error', title: 'Aviso', message: 'Preencha o Passaporte do cliente!' })
+    addToast({ type: 'error', title: 'Aviso', message: 'Preencha um Passaporte válido (apenas números inteiros positivos)!' })
     return
   }
 
   const token = getAuthToken()
-  const normalizedPassport = String(passportId.value)
 
   const payload = {
     passportId: normalizedPassport,
@@ -372,7 +384,7 @@ const handleFinalizar = (): void => {
   const cartSnapshot: CartSnapshot = {
     quantities: { ...quantities.value },
     passportId: normalizedPassport,
-    kmValue: String(kmValue.value ?? '')
+    kmValue: sanitizePositiveIntegerString(kmValue.value)
   }
 
   const kitsLines: string[] = []
