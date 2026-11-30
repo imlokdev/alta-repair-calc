@@ -12,13 +12,15 @@ describe('useCart', () => {
   it('sincroniza preço dinâmico de guinc_vei com kmValue e limpa KM ao zerar', async () => {
     const cart = useCart()
     const guincho = mechanicsItems.find(item => item.id === 'guinc_vei')
-    expect(guincho).toBeDefined()
+    if (!guincho) {
+      throw new Error('Item guinc_vei não encontrado no catálogo.')
+    }
 
     cart.kmValue.value = '10'
     await nextTick()
 
     expect(cart.quantities.value['guinc_vei']).toBe(1)
-    expect(cart.getItemUnitPrice(guincho!)).toBe(500)
+    expect(cart.getItemUnitPrice(guincho)).toBe(500)
     expect(cart.grandTotal.value).toBe(500)
 
     cart.setQuantity('guinc_vei', 0)

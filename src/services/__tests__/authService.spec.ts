@@ -12,10 +12,10 @@ import {
 describe('authService', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.restoreAllMocks()
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -65,7 +65,7 @@ describe('authService', () => {
   })
 
   it('executa exchangeOAuthCode sem Authorization e deduplica chamadas concorrentes por code', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ access_token: 'jwt-valido' }), {
         status: 201,
         headers: { 'Content-Type': 'application/json' },
@@ -82,11 +82,17 @@ describe('authService', () => {
     expect(tokenB).toBe('jwt-valido')
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(url.endsWith('/api/v1/auth/oauth/exchange')).toBe(true)
-    expect(init.method).toBe('POST')
-    expect(init.headers).toEqual({ 'Content-Type': 'application/json' })
-    expect(JSON.parse(String(init.body))).toEqual({
+    const firstCall = fetchMock.mock.calls[0]
+    if (!firstCall) {
+      throw new Error('Esperava-se ao menos uma chamada para fetch.')
+    }
+
+    const [url, init] = firstCall
+    expect(typeof url).toBe('string')
+    expect(String(url).endsWith('/api/v1/auth/oauth/exchange')).toBe(true)
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(String(init?.body))).toEqual({
       code: 'code-unico',
       client: 'CALCULATOR',
     })
