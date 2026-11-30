@@ -81,37 +81,48 @@ export function saveAuthSession(input: SaveAuthSessionInput): void {
   const token = input.token.trim()
   if (!token) return
 
-  localStorage.setItem(AUTH_STORAGE_KEYS.token, token)
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEYS.token, token)
 
-  const name = input.name?.trim()
-  if (name) {
-    localStorage.setItem(AUTH_STORAGE_KEYS.userName, name)
-  } else {
-    localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
-  }
+    const name = input.name?.trim()
+    if (name) {
+      localStorage.setItem(AUTH_STORAGE_KEYS.userName, name)
+    } else {
+      localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
+    }
 
-  const safeAvatar = sanitizeAvatarUrl(input.avatar)
-  if (safeAvatar) {
-    localStorage.setItem(AUTH_STORAGE_KEYS.userAvatar, safeAvatar)
-  } else {
-    localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
-  }
+    const safeAvatar = sanitizeAvatarUrl(input.avatar)
+    if (safeAvatar) {
+      localStorage.setItem(AUTH_STORAGE_KEYS.userAvatar, safeAvatar)
+    } else {
+      localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
+    }
 
-  const passport = input.passport?.trim()
-  if (passport) {
-    localStorage.setItem(AUTH_STORAGE_KEYS.userPassport, passport)
-  } else {
-    localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+    const passport = input.passport?.trim()
+    if (passport) {
+      localStorage.setItem(AUTH_STORAGE_KEYS.userPassport, passport)
+    } else {
+      localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+    }
+  } catch {
+    clearAuthSession()
+    throw new AuthError(
+      'Não foi possível salvar sua sessão no navegador. Verifique o espaço disponível ou as permissões de armazenamento.'
+    )
   }
 
   notifyAuthUpdated()
 }
 
 export function clearAuthSession(): void {
-  localStorage.removeItem(AUTH_STORAGE_KEYS.token)
-  localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
-  localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
-  localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+  try {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.token)
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+  } catch {
+    // Ignora falha caso o acesso ao localStorage esteja bloqueado
+  }
   notifyAuthUpdated()
 }
 

@@ -14,6 +14,18 @@ const extractSingleQueryParam = (
   return typeof value === 'string' ? value.trim() : ''
 }
 
+const redirectToAuthError = async (error: unknown): Promise<void> => {
+  const message =
+    error instanceof AuthError && error.message
+      ? error.message
+      : 'Não foi possível concluir a autenticação. Tente novamente.'
+
+  await router.replace({
+    name: 'AuthError',
+    query: { message },
+  })
+}
+
 onMounted(async () => {
   if (exchangeStarted) return
   exchangeStarted = true
@@ -40,27 +52,24 @@ onMounted(async () => {
       })
       await router.replace('/')
     } catch (error: unknown) {
-      const message =
-        error instanceof AuthError && error.message
-          ? error.message
-          : 'Não foi possível concluir a autenticação. Tente novamente.'
-
-      await router.replace({
-        name: 'AuthError',
-        query: { message },
-      })
+      await redirectToAuthError(error)
     }
     return
   }
 
   // Fallback legado (?token=) mantido para migração sem downtime até desligamento na API (31/12/2026)
   if (legacyToken) {
-    saveAuthSession({
-      token: legacyToken,
-      name,
-      avatar,
-      passport,
-    })
+    try {
+      saveAuthSession({
+        token: legacyToken,
+        name,
+        avatar,
+        passport,
+      })
+    } catch (error: unknown) {
+      await redirectToAuthError(error)
+      return
+    }
   }
 
   await router.replace('/')
