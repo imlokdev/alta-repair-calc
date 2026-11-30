@@ -1,0 +1,160 @@
+import { API_ENDPOINTS, API_TIMEOUT_MS, getApiBaseUrl } from '../config/api'
+
+export const AUTH_UPDATED_EVENT = 'auth-updated'
+
+export const AUTH_STORAGE_KEYS = {
+  token: 'alta_repair_token',
+  userName: 'alta_repair_user_name',
+  userAvatar: 'alta_repair_user_avatar',
+  userPassport: 'alta_repair_user_passport',
+} as const
+
+const ALLOWED_AVATAR_HOSTS = new Set([
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+])
+
+export interface AuthSession {
+  isAuthenticated: boolean
+  token: string | null
+  userName: string
+  userAvatar: string
+  userPassport: string
+}
+
+export interface SaveAuthSessionInput {
+  token: string
+  name?: string
+  avatar?: string
+  passport?: string
+}
+
+interface OAuthExchangeResponse {
+  access_token?: unknown
+  message?: unknown
+}
+
+export function sanitizeAvatarUrl(rawUrl?: string | null): string {
+  if (!rawUrl) return ''
+
+  try {
+    const parsed = new URL(rawUrl.trim())
+    if (parsed.protocol !== 'https:' || !ALLOWED_AVATAR_HOSTS.has(parsed.hostname)) {
+      return ''
+    }
+    return parsed.toString()
+  } catch {
+    return ''
+  }
+}
+
+export function getAuthToken(): string | null {
+  const token = localStorage.getItem(AUTH_STORAGE_KEYS.token)?.trim()
+  return token ? token : null
+}
+
+export function getAuthSession(): AuthSession {
+  const token = getAuthToken()
+  return {
+    isAuthenticated: Boolean(token),
+    token,
+    userName: localStorage.getItem(AUTH_STORAGE_KEYS.userName)?.trim() || 'Usuário',
+    userAvatar: sanitizeAvatarUrl(localStorage.getItem(AUTH_STORAGE_KEYS.userAvatar)),
+    userPassport: localStorage.getItem(AUTH_STORAGE_KEYS.userPassport)?.trim() || '',
+  }
+}
+
+export function notifyAuthUpdated(): void {
+  window.dispatchEvent(new Event(AUTH_UPDATED_EVENT))
+}
+
+export function saveAuthSession(input: SaveAuthSessionInput): void {
+  const token = input.token.trim()
+  if (!token) return
+
+  localStorage.setItem(AUTH_STORAGE_KEYS.token, token)
+
+  const name = input.name?.trim()
+  if (name) {
+    localStorage.setItem(AUTH_STORAGE_KEYS.userName, name)
+  } else {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
+  }
+
+  const safeAvatar = sanitizeAvatarUrl(input.avatar)
+  if (safeAvatar) {
+    localStorage.setItem(AUTH_STORAGE_KEYS.userAvatar, safeAvatar)
+  } else {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
+  }
+
+  const passport = input.passport?.trim()
+  if (passport) {
+    localStorage.setItem(AUTH_STORAGE_KEYS.userPassport, passport)
+  } else {
+    localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+  }
+
+  notifyAuthUpdated()
+}
+
+export function clearAuthSession(): void {
+  localStorage.removeItem(AUTH_STORAGE_KEYS.token)
+  localStorage.removeItem(AUTH_STORAGE_KEYS.userName)
+  localStorage.removeItem(AUTH_STORAGE_KEYS.userAvatar)
+  localStorage.removeItem(AUTH_STORAGE_KEYS.userPassport)
+  notifyAuthUpdated()
+}
+
+export function redirectToDiscordLogin(): void {
+  window.location.href = `${getApiBaseUrl()}${API_ENDPOINTS.discordLogin}`
+}
+
+export async function exchangeOAuthCode(code: string): Promise<string> {
+  const trimmedCode = code.trim()
+  if (!trimmedCode) {
+    throw new Error('Código de autenticação ausente ou inválido.')
+  }
+
+  let response: Response
+  try {
+    // Chamada pública: não envia header Authorization nem dispara fluxo global de 401
+    response = await fetch(`${getApiBaseUrl()}${API_ENDPOINTS.oauthExchange}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        code: trimmedCode,
+        client: 'CALCULATOR',
+      }),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new Error('Tempo esgotado ao validar seu login. Tente novamente.')
+    }
+    throw new Error('Não foi possível conectar ao servidor de autenticação. Tente novamente.')
+  }
+
+  const payload: OAuthExchangeResponse = await response.json().catch(() => ({}))
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new Error('O código de autenticação expirou ou já foi utilizado. Faça login novamente.')
+    }
+    if (response.status === 429) {
+      throw new Error('Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.')
+    }
+    if (typeof payload.message === 'string' && payload.message.trim()) {
+      throw new Error(payload.message.trim())
+    }
+    throw new Error('Falha ao concluir a autenticação com o servidor.')
+  }
+
+  if (typeof payload.access_token !== 'string' || !payload.access_token.trim()) {
+    throw new Error('Resposta inválida do servidor de autenticação.')
+  }
+
+  return payload.access_token.trim()
+}

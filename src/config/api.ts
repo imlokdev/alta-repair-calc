@@ -1,0 +1,23 @@
+const DEV_FALLBACK_API_URL = 'http://localhost:3000/api/v1'
+
+export const API_TIMEOUT_MS = 10_000
+
+export const API_ENDPOINTS = {
+  discordLogin: '/auth/calculator/discord',
+  oauthExchange: '/auth/oauth/exchange',
+  calculatorWebhook: '/calculator/webhook',
+} as const
+
+export function getApiBaseUrl(): string {
+  const configuredUrl = import.meta.env.VITE_API_URL?.trim()
+
+  if (configuredUrl) {
+    return configuredUrl.replace(/\/+$/, '')
+  }
+
+  if (import.meta.env.PROD) {
+    throw new Error('Configuração ausente: VITE_API_URL não definida para produção.')
+  }
+
+  return DEV_FALLBACK_API_URL
+}

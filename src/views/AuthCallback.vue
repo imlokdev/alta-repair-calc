@@ -1,24 +1,69 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryValue } from 'vue-router'
+import { exchangeOAuthCode, saveAuthSession } from '../services/authService'
 
 const route = useRoute()
 const router = useRouter()
 
-onMounted(() => {
-  const token = route.query.token as string
-  const name = route.query.name as string
-  const avatar = route.query.avatar as string
-  const passaporte = route.query.passaporte as string
-  
-  if (token) {
-    localStorage.setItem('alta_repair_token', token)
-    if (name) localStorage.setItem('alta_repair_user_name', name)
-    if (avatar) localStorage.setItem('alta_repair_user_avatar', avatar)
-    if (passaporte) localStorage.setItem('alta_repair_user_passport', passaporte)
+let exchangeStarted = false
+
+const extractSingleQueryParam = (
+  value: LocationQueryValue | LocationQueryValue[] | undefined
+): string => {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+onMounted(async () => {
+  if (exchangeStarted) return
+  exchangeStarted = true
+
+  const code = extractSingleQueryParam(route.query.code)
+  const legacyToken = extractSingleQueryParam(route.query.token)
+  const name = extractSingleQueryParam(route.query.name)
+  const avatar = extractSingleQueryParam(route.query.avatar)
+  const passport = extractSingleQueryParam(route.query.passaporte)
+
+  // Remove imediatamente code/token e metadados da URL e do histórico do navegador
+  if (window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname)
   }
 
-  router.replace('/')
+  if (code) {
+    try {
+      const accessToken = await exchangeOAuthCode(code)
+      saveAuthSession({
+        token: accessToken,
+        name,
+        avatar,
+        passport,
+      })
+      await router.replace('/')
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Não foi possível concluir a autenticação. Tente novamente.'
+
+      await router.replace({
+        name: 'AuthError',
+        query: { message },
+      })
+    }
+    return
+  }
+
+  // Fallback legado (?token=) mantido para migração sem downtime até desligamento na API (31/12/2026)
+  if (legacyToken) {
+    saveAuthSession({
+      token: legacyToken,
+      name,
+      avatar,
+      passport,
+    })
+  }
+
+  await router.replace('/')
 })
 </script>
 

@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { mechanicsItems, categories } from '../data/mechanics'
-import type { HistoryRecord, ToastMessage } from '../types'
+import type { HistoryRecord, MechanicItem, ToastMessage } from '../types'
+import { API_ENDPOINTS, API_TIMEOUT_MS, getApiBaseUrl } from '../config/api'
+import {
+  AUTH_UPDATED_EVENT,
+  clearAuthSession,
+  getAuthToken,
+  redirectToDiscordLogin,
+} from '../services/authService'
 
 import MechanicsSidebar from '../components/MechanicsSidebar.vue'
 import CartSidebar from '../components/CartSidebar.vue'
@@ -11,6 +18,126 @@ import CheckoutBar from '../components/CheckoutBar.vue'
 import HistoryModal from '../components/HistoryModal.vue'
 import CalculatorModal from '../components/CalculatorModal.vue'
 import ToastNotification from '../components/ToastNotification.vue'
+
+const HISTORY_STORAGE_KEY = 'alta_repair_history'
+const FAILED_CART_STORAGE_KEY = 'alta_repair_failed_cart'
+const MAX_HISTORY_RECORDS = 100
+const GUINCHO_ITEM_ID = 'guinc_vei'
+const KM_RATE = 50
+
+interface CartSnapshot {
+  quantities: Record<string, number>
+  passportId: string
+  kmValue: string
+}
+
+interface UnauthorizedError {
+  status: 401
+  message: string
+}
+
+const isUnauthorizedError = (error: unknown): error is UnauthorizedError => {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    (error as { status?: unknown }).status === 401 &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  )
+}
+
+const isTimeoutError = (error: unknown): boolean => {
+  return error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
+}
+
+const isValidHistoryRecord = (value: unknown): value is HistoryRecord => {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as Record<string, unknown>
+
+  return (
+    typeof candidate.id === 'number' &&
+    typeof candidate.time === 'string' &&
+    (typeof candidate.passportId === 'string' || typeof candidate.passportId === 'number') &&
+    typeof candidate.total === 'number' &&
+    typeof candidate.summary === 'string' &&
+    typeof candidate.kitsText === 'string' &&
+    typeof candidate.cerasText === 'string'
+  )
+}
+
+const readHistoryFromStorage = (): HistoryRecord[] => {
+  const raw = localStorage.getItem(HISTORY_STORAGE_KEY)
+  if (!raw) return []
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      localStorage.removeItem(HISTORY_STORAGE_KEY)
+      return []
+    }
+
+    return parsed
+      .filter(isValidHistoryRecord)
+      .slice(0, MAX_HISTORY_RECORDS)
+      .map(record => ({
+        ...record,
+        passportId: String(record.passportId),
+      }))
+  } catch {
+    localStorage.removeItem(HISTORY_STORAGE_KEY)
+    return []
+  }
+}
+
+const readFailedCartFromStorage = (): CartSnapshot | null => {
+  const raw = localStorage.getItem(FAILED_CART_STORAGE_KEY)
+  if (!raw) return null
+
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) {
+      localStorage.removeItem(FAILED_CART_STORAGE_KEY)
+      return null
+    }
+
+    const candidate = parsed as Record<string, unknown>
+    const rawQuantities = candidate.quantities
+    if (typeof rawQuantities !== 'object' || rawQuantities === null || Array.isArray(rawQuantities)) {
+      localStorage.removeItem(FAILED_CART_STORAGE_KEY)
+      return null
+    }
+
+    const sanitizedQuantities: Record<string, number> = {}
+    const qtyRecord = rawQuantities as Record<string, unknown>
+    for (const item of mechanicsItems) {
+      if (Object.hasOwn(qtyRecord, item.id)) {
+        const value = qtyRecord[item.id]
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+          sanitizedQuantities[item.id] = Math.floor(value)
+        }
+      }
+    }
+
+    const passportIdValue =
+      typeof candidate.passportId === 'string' || typeof candidate.passportId === 'number'
+        ? String(candidate.passportId)
+        : ''
+    const kmVal =
+      typeof candidate.kmValue === 'string' || typeof candidate.kmValue === 'number'
+        ? String(candidate.kmValue)
+        : ''
+
+    return {
+      quantities: sanitizedQuantities,
+      passportId: passportIdValue,
+      kmValue: kmVal,
+    }
+  } catch {
+    localStorage.removeItem(FAILED_CART_STORAGE_KEY)
+    return null
+  }
+}
 
 const activeCategory = ref<string>('KIT\'s')
 const searchQuery = ref<string>('')
@@ -40,13 +167,31 @@ const isCartPinned = ref<boolean>(false)
 const toasts = ref<ToastMessage[]>([])
 let toastCounter = 0
 
+const persistHistory = (): void => {
+  if (history.value.length > MAX_HISTORY_RECORDS) {
+    history.value = history.value.slice(0, MAX_HISTORY_RECORDS)
+  }
+
+  try {
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history.value))
+  } catch {
+    addToast({
+      type: 'error',
+      title: 'Armazenamento Cheio',
+      message: 'Não foi possível salvar no navegador. Limpe o histórico para liberar espaço.',
+    })
+  }
+}
+
 const syncAuth = () => {
-  isAuthenticated.value = !!localStorage.getItem('alta_repair_token')
+  isAuthenticated.value = Boolean(getAuthToken())
 }
 
 const checkFailedCart = () => {
-  const failedCart = localStorage.getItem('alta_repair_failed_cart')
-  if (isAuthenticated.value && failedCart) {
+  if (!isAuthenticated.value) return
+
+  const failedCart = readFailedCartFromStorage()
+  if (failedCart) {
     addToast({
       type: 'info',
       title: 'Venda Interrompida',
@@ -55,13 +200,12 @@ const checkFailedCart = () => {
       action: {
         label: 'Restaurar Carrinho',
         onClick: () => {
-          const cart = JSON.parse(failedCart)
-          for (const key in cart.quantities) {
-            quantities.value[key] = cart.quantities[key]
+          kmValue.value = failedCart.kmValue
+          passportId.value = failedCart.passportId
+          for (const item of mechanicsItems) {
+            quantities.value[item.id] = failedCart.quantities[item.id] ?? 0
           }
-          passportId.value = cart.passportId
-          kmValue.value = cart.kmValue
-          localStorage.removeItem('alta_repair_failed_cart')
+          localStorage.removeItem(FAILED_CART_STORAGE_KEY)
           addToast({ type: 'success', title: 'Restaurado', message: 'Itens adicionados de volta ao carrinho!' })
         }
       }
@@ -72,11 +216,10 @@ const checkFailedCart = () => {
 onMounted(() => {
   toggleTheme(true)
   syncAuth()
-  
-  window.addEventListener('auth-updated', syncAuth)
 
-  const savedHistory = localStorage.getItem('alta_repair_history')
-  if (savedHistory) history.value = JSON.parse(savedHistory)
+  window.addEventListener(AUTH_UPDATED_EVENT, syncAuth)
+
+  history.value = readHistoryFromStorage()
 
   const savedPin = localStorage.getItem('alta_repair_sidebar_pinned')
   if (savedPin === 'true') isSidebarPinned.value = true
@@ -88,7 +231,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('auth-updated', syncAuth)
+  window.removeEventListener(AUTH_UPDATED_EVENT, syncAuth)
 })
 
 watch(isSidebarPinned, (newVal) => localStorage.setItem('alta_repair_sidebar_pinned', String(newVal)))
@@ -98,11 +241,11 @@ watch(passportId, () => { if (passportId.value) showPassportWarning.value = fals
 watch(kmValue, (newVal) => {
   const km = Number(newVal)
   if (km > 0) {
-    if (quantities.value['guinc_vei'] === 0) {
-      quantities.value['guinc_vei'] = 1
+    if ((quantities.value[GUINCHO_ITEM_ID] ?? 0) === 0) {
+      quantities.value[GUINCHO_ITEM_ID] = 1
     }
   } else {
-    quantities.value['guinc_vei'] = 0
+    quantities.value[GUINCHO_ITEM_ID] = 0
   }
 })
 
@@ -133,32 +276,45 @@ const filteredItems = computed(() => {
   })
 })
 
+const getItemUnitPrice = (item: MechanicItem): number => {
+  const km = Number(kmValue.value)
+  if (item.id === GUINCHO_ITEM_ID && km > 0) {
+    return km * KM_RATE
+  }
+  return item.price
+}
+
 const grandTotal = computed<number>(() => {
   return mechanicsItems.reduce((total, item) => {
-    let currentPrice = item.price
-
-    if (item.id === 'guinc_vei' && kmValue.value && Number(kmValue.value) > 0) {
-      currentPrice = Number(kmValue.value) * 50
-    }
-
-    return total + (quantities.value[item.id] * currentPrice)
+    const qty = quantities.value[item.id] ?? 0
+    return total + (qty * getItemUnitPrice(item))
   }, 0)
 })
 
 const itemsInOrder = computed<string>(() => {
-  const selected = mechanicsItems.filter(item => quantities.value[item.id] > 0)
+  const selected = mechanicsItems.filter(item => (quantities.value[item.id] ?? 0) > 0)
   return selected.length === 0
     ? 'Nenhum item...'
     : selected.map(item => `${quantities.value[item.id]}x ${item.outputName}`).join(', ')
 })
 
 const updateQuantity = (itemId: string, change: number): void => {
-  const next = quantities.value[itemId] + change
-  if (next >= 0) quantities.value[itemId] = next
+  const next = (quantities.value[itemId] ?? 0) + change
+  if (next >= 0) {
+    quantities.value[itemId] = next
+    if (itemId === GUINCHO_ITEM_ID && next === 0 && kmValue.value !== '') {
+      kmValue.value = ''
+    }
+  }
 }
 
 const setQuantity = (itemId: string, value: number): void => {
-  if (value >= 0) quantities.value[itemId] = value
+  if (value >= 0) {
+    quantities.value[itemId] = value
+    if (itemId === GUINCHO_ITEM_ID && value === 0 && kmValue.value !== '') {
+      kmValue.value = ''
+    }
+  }
 }
 
 const handleLimpar = (silent = false): void => {
@@ -180,7 +336,7 @@ const updateRecordStatus = (id: number, status: 'success' | 'error') => {
   const record = history.value.find(r => r.id === id)
   if (record) {
     record.syncStatus = status
-    localStorage.setItem('alta_repair_history', JSON.stringify(history.value))
+    persistHistory()
   }
 }
 
@@ -194,106 +350,122 @@ const handleFinalizar = (): void => {
     return
   }
 
-  const token = localStorage.getItem('alta_repair_token')
+  const token = getAuthToken()
+  const normalizedPassport = String(passportId.value)
 
   const payload = {
-    passportId: passportId.value.toString(),
+    passportId: normalizedPassport,
     kitAvancadoQty: quantities.value['kit_ava'] || 0,
     ceraDeluxeQty: quantities.value['cera_del'] || 0,
     ceraPremiumQty: quantities.value['cera_pre'] || 0,
     ceraSimplesQty: quantities.value['cera_sim'] || 0
   }
 
-  const cartSnapshot = {
+  const cartSnapshot: CartSnapshot = {
     quantities: { ...quantities.value },
-    passportId: passportId.value,
-    kmValue: kmValue.value
+    passportId: normalizedPassport,
+    kmValue: String(kmValue.value ?? '')
   }
 
-  let kitsLines: string[] = []
+  const kitsLines: string[] = []
   if (payload.kitAvancadoQty > 0) {
-    kitsLines.push(`${payload.kitAvancadoQty}x Kit Avançado | ID: ${passportId.value}`)
+    kitsLines.push(`${payload.kitAvancadoQty}x Kit Avançado | ID: ${normalizedPassport}`)
   }
 
-  let cerasLines: string[] = []
+  const cerasLines: string[] = []
   mechanicsItems.forEach(item => {
-    const qty = quantities.value[item.id]
+    const qty = quantities.value[item.id] ?? 0
     if (qty > 0 && item.isCera) {
       cerasLines.push(`${qty}x ${item.outputName}`)
     }
   })
 
-  const header = `ID: ${passportId.value}\n\n`
+  const header = `ID: ${normalizedPassport}\n\n`
   const recordId = Date.now()
   const hasWebhookItems =
     payload.kitAvancadoQty > 0 ||
     payload.ceraDeluxeQty > 0 ||
     payload.ceraPremiumQty > 0 ||
     payload.ceraSimplesQty > 0
+  const willSyncWebhook = Boolean(token && hasWebhookItems)
 
   const record: HistoryRecord = {
     id: recordId,
     time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-    passportId: passportId.value,
+    passportId: normalizedPassport,
     total: grandTotal.value,
     summary: itemsInOrder.value,
     kitsText: kitsLines.join('\n'),
     cerasText: cerasLines.length > 0 ? header + cerasLines.join('\n') : '',
-    syncStatus: token && hasWebhookItems ? 'pending' : undefined,
-    webhookPayload: token && hasWebhookItems ? payload : undefined
+    syncStatus: willSyncWebhook ? 'pending' : undefined,
+    webhookPayload: willSyncWebhook ? payload : undefined
   }
 
   history.value.unshift(record)
-  localStorage.setItem('alta_repair_history', JSON.stringify(history.value))
+  persistHistory()
 
   handleLimpar(true)
+
+  const toastMessage = willSyncWebhook
+    ? 'Atendimento registrado. Sincronizando com o Discord...'
+    : token
+      ? 'Atendimento salvo localmente no histórico.'
+      : 'Salvo localmente no histórico. Copie os textos manualmente.'
 
   addToast({
     type: 'success',
     title: 'Venda Salva!',
-    message: token
-      ? 'Atendimento registrado. Sincronizando com o Discord...'
-      : 'Salvo localmente no histórico. Copie os textos manualmente.',
+    message: toastMessage,
     clickable: true,
     onClick: () => openHistoryWithHighlight(recordId)
   })
 
-  if (token && hasWebhookItems) {
-    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
+  if (willSyncWebhook && token) {
+    let apiUrl: string
+    try {
+      apiUrl = getApiBaseUrl()
+    } catch {
+      updateRecordStatus(recordId, 'error')
+      addToast({ type: 'error', title: 'Erro de Configuração', message: 'URL da API não configurada.' })
+      return
+    }
 
-    fetch(`${apiUrl}/calculator/webhook`, {
+    fetch(`${apiUrl}${API_ENDPOINTS.calculatorWebhook}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${token}`
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(API_TIMEOUT_MS),
     })
       .then(async (response) => {
         if (!response.ok) {
           if (response.status === 401) {
             const errorData = await response.json().catch(() => ({}))
-            throw { status: 401, message: errorData.message || 'Sessão inválida ou sem permissão.' }
+            const serverMsg = typeof errorData?.message === 'string' ? errorData.message : ''
+            throw { status: 401, message: serverMsg || 'Sessão inválida ou sem permissão.' } satisfies UnauthorizedError
           }
           throw new Error('Falha no servidor')
         }
         updateRecordStatus(recordId, 'success')
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         updateRecordStatus(recordId, 'error')
 
-        if (error.status === 401) {
-          localStorage.removeItem('alta_repair_token')
-          localStorage.removeItem('alta_repair_user_name')
-          localStorage.removeItem('alta_repair_user_avatar')
-          localStorage.removeItem('alta_repair_user_passport')
-          
-          localStorage.setItem('alta_repair_failed_cart', JSON.stringify(cartSnapshot))
+        if (isUnauthorizedError(error)) {
+          clearAuthSession()
 
-          window.dispatchEvent(new Event('auth-updated'))
+          try {
+            localStorage.setItem(FAILED_CART_STORAGE_KEY, JSON.stringify(cartSnapshot))
+          } catch {
+            // Ignora falha de cota no backup de carrinho
+          }
 
           reloginMessage.value = error.message.replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
           showReloginModal.value = true
+        } else if (isTimeoutError(error)) {
+          addToast({ type: 'error', title: 'Tempo Esgotado', message: 'O servidor demorou para responder. Reenvie pelo histórico.' })
         } else {
           addToast({ type: 'error', title: 'Erro de Sincronização', message: 'Falha ao enviar para o Discord. Você pode tentar reenviar no histórico.' })
         }
@@ -302,58 +474,77 @@ const handleFinalizar = (): void => {
 }
 
 const handleResend = (record: HistoryRecord) => {
-  const token = localStorage.getItem('alta_repair_token')
+  if (record.syncStatus === 'pending') return
+
+  const token = getAuthToken()
   if (!token) {
     addToast({ type: 'error', title: 'Erro', message: 'Faça login para reenviar o log.' })
     return
   }
   if (!record.webhookPayload) return
 
-  record.syncStatus = 'pending'
-  localStorage.setItem('alta_repair_history', JSON.stringify(history.value))
+  let apiUrl: string
+  try {
+    apiUrl = getApiBaseUrl()
+  } catch {
+    addToast({ type: 'error', title: 'Erro de Configuração', message: 'URL da API não configurada.' })
+    return
+  }
 
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
-  fetch(`${apiUrl}/calculator/webhook`, {
+  record.syncStatus = 'pending'
+  persistHistory()
+
+  fetch(`${apiUrl}${API_ENDPOINTS.calculatorWebhook}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${token}`
     },
-    body: JSON.stringify(record.webhookPayload)
+    body: JSON.stringify(record.webhookPayload),
+    signal: AbortSignal.timeout(API_TIMEOUT_MS),
   })
-  .then(async (response) => {
-    if (!response.ok) {
-      if (response.status === 401) {
-        const errorData = await response.json().catch(() => ({}))
-        throw { status: 401, message: errorData.message || 'Sessão inválida' }
+    .then(async (response) => {
+      if (!response.ok) {
+        if (response.status === 401) {
+          const errorData = await response.json().catch(() => ({}))
+          const serverMsg = typeof errorData?.message === 'string' ? errorData.message : ''
+          throw { status: 401, message: serverMsg || 'Sessão inválida' } satisfies UnauthorizedError
+        }
+        throw new Error('Falha')
       }
-      throw new Error('Falha')
-    }
-    updateRecordStatus(record.id, 'success')
-    addToast({ type: 'success', title: 'Reenviado', message: 'Log enviado com sucesso para o Discord!' })
-  })
-  .catch((error) => {
-    updateRecordStatus(record.id, 'error')
-    if (error.status === 401) {
-      localStorage.removeItem('alta_repair_token')
-      window.dispatchEvent(new Event('auth-updated'))
-      reloginMessage.value = error.message.replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
-      showReloginModal.value = true
-    } else {
-      addToast({ type: 'error', title: 'Erro', message: 'O servidor não respondeu. Tente novamente mais tarde.' })
-    }
-  })
+      updateRecordStatus(record.id, 'success')
+      addToast({ type: 'success', title: 'Reenviado', message: 'Log enviado com sucesso para o Discord!' })
+    })
+    .catch((error: unknown) => {
+      updateRecordStatus(record.id, 'error')
+      if (isUnauthorizedError(error)) {
+        clearAuthSession()
+        reloginMessage.value = error.message.replace(/^(REQUIRE_APPROVAL|REQUIRE_PROFILE):\s*/, '')
+        showReloginModal.value = true
+      } else if (isTimeoutError(error)) {
+        addToast({ type: 'error', title: 'Tempo Esgotado', message: 'O servidor demorou para responder. Tente novamente.' })
+      } else {
+        addToast({ type: 'error', title: 'Erro', message: 'O servidor não respondeu. Tente novamente mais tarde.' })
+      }
+    })
 }
 
 const handleClearHistory = (): void => {
   history.value = []
-  localStorage.removeItem('alta_repair_history')
+  localStorage.removeItem(HISTORY_STORAGE_KEY)
   addToast({ type: 'info', title: 'Histórico Apagado', message: 'Todos os registros foram excluídos do navegador.' })
 }
 
 const handleLogin = () => {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
-  window.location.href = `${apiUrl}/auth/calculator/discord`
+  try {
+    redirectToDiscordLogin()
+  } catch (error) {
+    addToast({
+      type: 'error',
+      title: 'Erro de Configuração',
+      message: error instanceof Error ? error.message : 'URL da API não configurada.',
+    })
+  }
 }
 </script>
 
@@ -368,7 +559,7 @@ const handleLogin = () => {
     <MechanicsSidebar :items="sidebarItems" :quantities="quantities" v-model:pinned="isSidebarPinned"
       @updateQuantity="updateQuantity" />
 
-    <CartSidebar :items="mechanicsItems" :quantities="quantities" v-model:pinned="isCartPinned"
+    <CartSidebar :items="mechanicsItems" :quantities="quantities" :getItemUnitPrice="getItemUnitPrice" v-model:pinned="isCartPinned"
       @updateQuantity="updateQuantity" @setQuantity="setQuantity" />
 
     <AppHeader v-model:searchQuery="searchQuery" :isDarkMode="isDarkMode" @toggleTheme="toggleTheme()"

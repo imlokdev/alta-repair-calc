@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { redirectToDiscordLogin } from '../services/authService'
 
 const route = useRoute()
 const router = useRouter()
+const localError = ref<string>('')
 
 const errorMessage = computed(() => {
-  const msg = route.query.message as string
-  
+  if (localError.value) return localError.value
+
+  const rawMessage = route.query.message
+  const msg = typeof rawMessage === 'string' ? rawMessage.trim() : ''
+
   return msg || 'Ocorreu um erro desconhecido durante a autenticação. Verifique sua conta e tente novamente.'
 })
 
 const handleTryAgain = () => {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
-  window.location.href = `${apiUrl}/auth/calculator/discord`
+  try {
+    redirectToDiscordLogin()
+  } catch (error) {
+    localError.value =
+      error instanceof Error && error.message
+        ? error.message
+        : 'Não foi possível iniciar o login. Verifique a configuração da API.'
+  }
 }
 
 const handleGoHome = () => {

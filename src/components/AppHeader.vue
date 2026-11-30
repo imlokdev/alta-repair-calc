@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import logoUrl from '../assets/logo.png'
+import {
+  AUTH_UPDATED_EVENT,
+  clearAuthSession,
+  getAuthSession,
+  redirectToDiscordLogin,
+} from '../services/authService'
 
 const searchQuery = defineModel<string>('searchQuery')
 
@@ -8,7 +14,7 @@ defineProps<{
   isDarkMode: boolean;
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   (e: 'toggleTheme'): void;
   (e: 'openHistory'): void;
   (e: 'openCalculator'): void;
@@ -18,37 +24,31 @@ const isAuthenticated = ref<boolean>(false)
 const userName = ref<string>('')
 const userAvatar = ref<string>('')
 
-// Função extraída para sincronizar o estado com o LocalStorage
+// Função para sincronizar o estado local com o serviço de autenticação
 const syncAuthStatus = () => {
-  isAuthenticated.value = !!localStorage.getItem('alta_repair_token')
-  userName.value = localStorage.getItem('alta_repair_user_name') || 'Usuário'
-  userAvatar.value = localStorage.getItem('alta_repair_user_avatar') || ''
+  const session = getAuthSession()
+  isAuthenticated.value = session.isAuthenticated
+  userName.value = session.userName
+  userAvatar.value = session.userAvatar
 }
 
 onMounted(() => {
   syncAuthStatus()
-  // Fica escutando o evento global de logout forçado (erro 401)
-  window.addEventListener('auth-updated', syncAuthStatus)
+  // Escuta atualizações globais de autenticação (login, logout ou erro 401)
+  window.addEventListener(AUTH_UPDATED_EVENT, syncAuthStatus)
 })
 
 onBeforeUnmount(() => {
   // Limpa o ouvinte para evitar memory leaks
-  window.removeEventListener('auth-updated', syncAuthStatus)
+  window.removeEventListener(AUTH_UPDATED_EVENT, syncAuthStatus)
 })
 
 const handleLogin = () => {
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
-  window.location.href = `${apiUrl}/auth/calculator/discord`
+  redirectToDiscordLogin()
 }
 
 const handleLogout = () => {
-  localStorage.removeItem('alta_repair_token')
-  localStorage.removeItem('alta_repair_user_name')
-  localStorage.removeItem('alta_repair_user_avatar')
-  localStorage.removeItem('alta_repair_user_passport')
-  
-  // Atualiza as variáveis de estado reativamente
-  syncAuthStatus()
+  clearAuthSession()
 }
 </script>
 

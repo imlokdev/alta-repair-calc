@@ -7,6 +7,7 @@ const props = defineProps<{
   items: MechanicItem[];
   quantities: Record<string, number>;
   pinned: boolean;
+  getItemUnitPrice: (item: MechanicItem) => number;
 }>()
 
 const emit = defineEmits<{
@@ -139,7 +140,7 @@ const onBlur = (itemId: string, event: Event) => {
 
         <!-- Controles -->
         <div class="flex items-center justify-between mt-1">
-          <span class="text-[11px] font-black text-[#ffca28]">{{ formatCurrency(item.price * quantities[item.id])
+          <span class="text-[11px] font-black text-[#ffca28]">{{ formatCurrency(getItemUnitPrice(item) * (quantities[item.id] ?? 0))
             }}</span>
           <div
             class="flex items-center gap-0.5 bg-white dark:bg-[#151822] p-1 rounded-lg border border-slate-200 dark:border-transparent shadow-sm">
