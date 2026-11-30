@@ -9,6 +9,14 @@ export interface MechanicItem {
   isKit: boolean;
 }
 
+export interface WebhookPayload {
+  passportId: string;
+  kitAvancadoQty: number;
+  ceraDeluxeQty: number;
+  ceraPremiumQty: number;
+  ceraSimplesQty: number;
+}
+
 export interface HistoryRecord {
   id: number;
   time: string;
@@ -18,7 +26,7 @@ export interface HistoryRecord {
   kitsText: string;
   cerasText: string;
   syncStatus?: 'pending' | 'success' | 'error';
-  webhookPayload?: any;
+  webhookPayload?: WebhookPayload;
 }
 
 export interface ToastMessage {

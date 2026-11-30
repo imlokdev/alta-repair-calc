@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { mechanicsItems, categories } from '../data/mechanics'
-import type { HistoryRecord, MechanicItem, ToastMessage } from '../types'
+import type { HistoryRecord, MechanicItem, ToastMessage, WebhookPayload } from '../types'
 import { API_ENDPOINTS, API_TIMEOUT_MS, getApiBaseUrl } from '../config/api'
 import {
   AUTH_UPDATED_EVENT,
@@ -66,19 +66,53 @@ const isTimeoutError = (error: unknown): boolean => {
   return error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
 
-const isValidHistoryRecord = (value: unknown): value is HistoryRecord => {
-  if (typeof value !== 'object' || value === null) return false
+const isNonNegativeInteger = (value: unknown): value is number => {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+const isValidSyncStatus = (value: unknown): value is NonNullable<HistoryRecord['syncStatus']> => {
+  return value === 'pending' || value === 'success' || value === 'error'
+}
+
+const isValidWebhookPayload = (value: unknown): value is WebhookPayload => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const candidate = value as Record<string, unknown>
 
   return (
+    sanitizePositiveIntegerString(candidate.passportId) !== '' &&
+    isNonNegativeInteger(candidate.kitAvancadoQty) &&
+    isNonNegativeInteger(candidate.ceraDeluxeQty) &&
+    isNonNegativeInteger(candidate.ceraPremiumQty) &&
+    isNonNegativeInteger(candidate.ceraSimplesQty)
+  )
+}
+
+const isValidHistoryRecord = (value: unknown): value is HistoryRecord => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const candidate = value as Record<string, unknown>
+
+  const hasValidBaseFields =
     typeof candidate.id === 'number' &&
+    Number.isFinite(candidate.id) &&
     typeof candidate.time === 'string' &&
     (typeof candidate.passportId === 'string' || typeof candidate.passportId === 'number') &&
     typeof candidate.total === 'number' &&
+    Number.isFinite(candidate.total) &&
     typeof candidate.summary === 'string' &&
     typeof candidate.kitsText === 'string' &&
     typeof candidate.cerasText === 'string'
-  )
+
+  if (!hasValidBaseFields) return false
+
+  if (candidate.syncStatus !== undefined && !isValidSyncStatus(candidate.syncStatus)) {
+    return false
+  }
+
+  if (candidate.webhookPayload !== undefined && !isValidWebhookPayload(candidate.webhookPayload)) {
+    return false
+  }
+
+  return true
 }
 
 const readHistoryFromStorage = (): HistoryRecord[] => {
@@ -92,13 +126,39 @@ const readHistoryFromStorage = (): HistoryRecord[] => {
       return []
     }
 
-    return parsed
+    let recoveredPending = false
+
+    const records = parsed
       .filter(isValidHistoryRecord)
       .slice(0, MAX_HISTORY_RECORDS)
-      .map(record => ({
-        ...record,
-        passportId: String(record.passportId),
-      }))
+      .map(record => {
+        const nextStatus = record.syncStatus === 'pending' ? 'error' : record.syncStatus
+        if (record.syncStatus === 'pending') {
+          recoveredPending = true
+        }
+
+        return {
+          ...record,
+          passportId: String(record.passportId),
+          syncStatus: nextStatus,
+          webhookPayload: record.webhookPayload
+            ? {
+                ...record.webhookPayload,
+                passportId: sanitizePositiveIntegerString(record.webhookPayload.passportId),
+              }
+            : undefined,
+        }
+      })
+
+    if (recoveredPending) {
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(records))
+      } catch {
+        // Ignora erro de cota durante normalização pós-reload
+      }
+    }
+
+    return records
   } catch {
     localStorage.removeItem(HISTORY_STORAGE_KEY)
     return []
