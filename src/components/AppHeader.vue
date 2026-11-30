@@ -1,11 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
 import logoUrl from '../assets/logo.png'
-import {
-  AUTH_UPDATED_EVENT,
-  clearAuthSession,
-  getAuthSession,
-} from '../services/authService'
+import { useAuth } from '../composables/useAuth'
 
 const searchQuery = defineModel<string>('searchQuery')
 
@@ -20,35 +15,14 @@ const emit = defineEmits<{
   (e: 'login'): void;
 }>()
 
-const isAuthenticated = ref<boolean>(false)
-const userName = ref<string>('')
-const userAvatar = ref<string>('')
-
-// Função para sincronizar o estado local com o serviço de autenticação
-const syncAuthStatus = () => {
-  const session = getAuthSession()
-  isAuthenticated.value = session.isAuthenticated
-  userName.value = session.userName
-  userAvatar.value = session.userAvatar
-}
-
-onMounted(() => {
-  syncAuthStatus()
-  // Escuta atualizações globais de autenticação (login, logout ou erro 401)
-  window.addEventListener(AUTH_UPDATED_EVENT, syncAuthStatus)
-})
-
-onBeforeUnmount(() => {
-  // Limpa o ouvinte para evitar memory leaks
-  window.removeEventListener(AUTH_UPDATED_EVENT, syncAuthStatus)
-})
+const { isAuthenticated, userName, userAvatar, logout } = useAuth()
 
 const handleLogin = () => {
   emit('login')
 }
 
 const handleLogout = () => {
-  clearAuthSession()
+  logout()
 }
 </script>
 

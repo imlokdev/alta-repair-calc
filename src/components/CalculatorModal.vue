@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { preventInvalidChars } from '../utils/inputHelpers'
 // import { formatCurrency } from '../utils/formatters'
 
 defineProps<{
@@ -100,10 +101,6 @@ const isOverweight = computed(() => {
 })
 
 // === COMPARTILHADO ===
-const preventInvalidChars = (e: KeyboardEvent): void => {
-  if (['e', 'E', '+', '-', '.', ','].includes(e.key)) e.preventDefault()
-}
-
 const handleClose = () => {
   displayValue.value = ''
   tuningQty.value = 0

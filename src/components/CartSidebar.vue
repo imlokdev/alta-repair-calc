@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref } from 'vue'
 import type { MechanicItem } from '../types'
 import { formatCurrency } from '../utils/formatters'
+import { preventInvalidChars } from '../utils/inputHelpers'
+import { useDrawer } from '../composables/useDrawer'
 
 const props = defineProps<{
   items: MechanicItem[];
@@ -16,34 +18,19 @@ const emit = defineEmits<{
   (e: 'update:pinned', value: boolean): void;
 }>()
 
-const isOpen = ref(false)
 const cartRef = ref<HTMLElement | null>(null)
+const { isOpen, togglePin } = useDrawer(
+  cartRef,
+  () => props.pinned,
+  value => emit('update:pinned', value)
+)
 
 const cartItems = computed(() => props.items.filter(item => (props.quantities[item.id] ?? 0) > 0))
 
-const togglePin = () => {
-  const newPinnedState = !props.pinned
-  emit('update:pinned', newPinnedState)
-  if (newPinnedState) isOpen.value = true
-}
-
-const handleClickOutside = (event: MouseEvent) => {
-  if (isOpen.value && !props.pinned && cartRef.value) {
-    if (!cartRef.value.contains(event.target as Node)) isOpen.value = false
-  }
-}
-
-onMounted(() => document.addEventListener('click', handleClickOutside))
-onBeforeUnmount(() => document.removeEventListener('click', handleClickOutside))
-
-// Impede bloqueios de caracteres antes mesmo de serem digitados
-const preventInvalidChars = (e: KeyboardEvent) => {
-  if (['e', 'E', '+', '-', '.', ','].includes(e.key)) e.preventDefault()
-}
-
 // Atualiza o estado enquanto digita
 const onInput = (itemId: string, event: Event) => {
-  const val = (event.target as HTMLInputElement).value
+  if (!(event.target instanceof HTMLInputElement)) return
+  const val = event.target.value
   if (val === '') return // Permite esvaziar para reescrever
   const num = parseInt(val, 10)
   if (!isNaN(num) && num >= 0) emit('setQuantity', itemId, num)
@@ -51,7 +38,8 @@ const onInput = (itemId: string, event: Event) => {
 
 // Força o zero se a pessoa clicar fora do input deixando ele vazio
 const onBlur = (itemId: string, event: Event) => {
-  const target = event.target as HTMLInputElement
+  if (!(event.target instanceof HTMLInputElement)) return
+  const target = event.target
   const val = target.value
   if (val === '' || parseInt(val, 10) <= 0) {
     emit('setQuantity', itemId, 0)

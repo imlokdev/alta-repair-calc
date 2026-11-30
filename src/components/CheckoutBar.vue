@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { formatCurrency } from '../utils/formatters'
 
 const passportId = defineModel<string>('passportId', { default: '' })
 const kmValue = defineModel<string>('kmValue', { default: '' })
+const passportInputRef = ref<HTMLInputElement | null>(null)
 
 defineProps<{
   grandTotal: number;
@@ -13,6 +15,14 @@ const emit = defineEmits<{
   (e: 'clear'): void;
   (e: 'finalize'): void;
 }>()
+
+const focusPassportInput = (): void => {
+  passportInputRef.value?.focus()
+}
+
+defineExpose({
+  focusPassportInput,
+})
 
 const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
   if (!(event.target instanceof HTMLInputElement)) return
@@ -83,6 +93,7 @@ const handleNumericInput = (model: 'km' | 'passport', event: Event): void => {
           
           <div class="relative h-12 flex-1 md:w-36">
             <input 
+              ref="passportInputRef"
               id="passportInput" 
               type="text"
               inputmode="numeric"

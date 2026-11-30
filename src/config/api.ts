@@ -19,6 +19,13 @@ function normalizeApiBaseUrl(rawUrl: string): string {
   return `${withoutTrailingSlashes}${API_VERSION_PREFIX}`
 }
 
+export class ApiConfigError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ApiConfigError'
+  }
+}
+
 export function getApiBaseUrl(): string {
   const configuredUrl = import.meta.env.VITE_API_URL?.trim()
 
@@ -27,7 +34,7 @@ export function getApiBaseUrl(): string {
   }
 
   if (import.meta.env.PROD) {
-    throw new Error('Configuração ausente: VITE_API_URL não definida para produção.')
+    throw new ApiConfigError('Configuração ausente: VITE_API_URL não definida para produção.')
   }
 
   return normalizeApiBaseUrl(DEV_FALLBACK_API_URL)

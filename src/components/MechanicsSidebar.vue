@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref } from 'vue'
 import type { MechanicItem } from '../types'
 import { formatCurrency } from '../utils/formatters'
+import { useDrawer } from '../composables/useDrawer'
 
 const props = defineProps<{
   items: MechanicItem[];
@@ -14,34 +15,12 @@ const emit = defineEmits<{
   (e: 'update:pinned', value: boolean): void;
 }>()
 
-const isOpen = ref(false)
 const sidebarRef = ref<HTMLElement | null>(null)
-
-const togglePin = () => {
-  const newPinnedState = !props.pinned
-  emit('update:pinned', newPinnedState)
-  if (newPinnedState) {
-    isOpen.value = true
-  }
-}
-
-// Lógica para fechar ao clicar fora
-const handleClickOutside = (event: MouseEvent) => {
-  if (isOpen.value && !props.pinned && sidebarRef.value) {
-    // Verifica se o elemento clicado NÃO está dentro da sidebar
-    if (!sidebarRef.value.contains(event.target as Node)) {
-      isOpen.value = false
-    }
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
+const { isOpen, togglePin } = useDrawer(
+  sidebarRef,
+  () => props.pinned,
+  value => emit('update:pinned', value)
+)
 </script>
 
 <template>

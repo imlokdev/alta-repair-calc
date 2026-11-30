@@ -135,19 +135,37 @@ export function sanitizeAvatarUrl(rawUrl?: string | null): string {
   }
 }
 
+function readStorageItem(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
 export function getAuthToken(): string | null {
-  const token = localStorage.getItem(AUTH_STORAGE_KEYS.token)?.trim()
+  const token = readStorageItem(AUTH_STORAGE_KEYS.token)?.trim()
   return token ? token : null
 }
 
 export function getAuthSession(): AuthSession {
   const token = getAuthToken()
+  if (!token) {
+    return {
+      isAuthenticated: false,
+      token: null,
+      userName: 'Usuário',
+      userAvatar: '',
+      userPassport: '',
+    }
+  }
+
   return {
-    isAuthenticated: Boolean(token),
+    isAuthenticated: true,
     token,
-    userName: localStorage.getItem(AUTH_STORAGE_KEYS.userName)?.trim() || 'Usuário',
-    userAvatar: sanitizeAvatarUrl(localStorage.getItem(AUTH_STORAGE_KEYS.userAvatar)),
-    userPassport: localStorage.getItem(AUTH_STORAGE_KEYS.userPassport)?.trim() || '',
+    userName: readStorageItem(AUTH_STORAGE_KEYS.userName)?.trim() || 'Usuário',
+    userAvatar: sanitizeAvatarUrl(readStorageItem(AUTH_STORAGE_KEYS.userAvatar)),
+    userPassport: readStorageItem(AUTH_STORAGE_KEYS.userPassport)?.trim() || '',
   }
 }
 
