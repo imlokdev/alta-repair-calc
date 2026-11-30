@@ -32,6 +32,10 @@ export interface SaveAuthSessionInput {
 export type AuthErrorCode =
   | 'invalid_code'
   | 'expired_code'
+  | 'require_approval'
+  | 'require_profile'
+  | 'forbidden'
+  | 'bad_request'
   | 'rate_limited'
   | 'timeout'
   | 'network'
@@ -43,6 +47,10 @@ export type AuthErrorCode =
 export const AUTH_ERROR_MESSAGES: Record<AuthErrorCode, string> = {
   invalid_code: 'Código de autenticação ausente ou inválido.',
   expired_code: 'O código de autenticação expirou ou já foi utilizado. Faça login novamente.',
+  require_approval: 'Sua conta ainda aguarda aprovação de um administrador para acessar a calculadora.',
+  require_profile: 'Complete seu perfil (passaporte) no portal antes de acessar a calculadora.',
+  forbidden: 'Sua conta não possui permissão para acessar a calculadora.',
+  bad_request: 'Solicitação de autenticação inválida. Tente fazer login novamente.',
   rate_limited: 'Muitas tentativas de login em sequência. Aguarde um minuto e tente novamente.',
   timeout: 'Tempo esgotado ao validar seu login. Tente novamente.',
   network: 'Não foi possível conectar ao servidor de autenticação. Tente novamente.',
@@ -60,11 +68,50 @@ export function isAuthErrorCode(value: string): value is AuthErrorCode {
 export class AuthError extends Error {
   readonly code: AuthErrorCode
 
-  constructor(code: AuthErrorCode, message?: string) {
-    super(message || AUTH_ERROR_MESSAGES[code])
+  constructor(code: AuthErrorCode) {
+    super(AUTH_ERROR_MESSAGES[code])
     this.name = 'AuthError'
     this.code = code
   }
+}
+
+export function resolveKnownApiErrorCode(rawCodeOrMessage: string): AuthErrorCode | null {
+  const normalized = rawCodeOrMessage.trim()
+  if (!normalized) return null
+
+  const lower = normalized.toLowerCase()
+  if (isAuthErrorCode(lower)) {
+    return lower
+  }
+
+  if (normalized === 'REQUIRE_APPROVAL' || normalized.startsWith('REQUIRE_APPROVAL:')) {
+    return 'require_approval'
+  }
+
+  if (normalized === 'REQUIRE_PROFILE' || normalized.startsWith('REQUIRE_PROFILE:')) {
+    return 'require_profile'
+  }
+
+  return null
+}
+
+function resolveOAuthExchangeErrorCode(status: number, payload: Record<string, unknown>): AuthErrorCode {
+  if (typeof payload.code === 'string') {
+    const mappedFromCode = resolveKnownApiErrorCode(payload.code)
+    if (mappedFromCode) return mappedFromCode
+  }
+
+  if (typeof payload.message === 'string') {
+    const mappedFromMessage = resolveKnownApiErrorCode(payload.message)
+    if (mappedFromMessage) return mappedFromMessage
+  }
+
+  if (status === 401) return 'expired_code'
+  if (status === 403) return 'forbidden'
+  if (status === 429) return 'rate_limited'
+  if (status === 400) return 'bad_request'
+
+  return 'server_error'
 }
 
 function toJsonRecord(raw: unknown): Record<string, unknown> {
@@ -189,16 +236,7 @@ async function performOAuthCodeExchange(trimmedCode: string): Promise<string> {
   const payload = toJsonRecord(rawPayload)
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new AuthError('expired_code')
-    }
-    if (response.status === 429) {
-      throw new AuthError('rate_limited')
-    }
-    if (typeof payload.message === 'string' && payload.message.trim()) {
-      throw new AuthError('server_error', payload.message.trim())
-    }
-    throw new AuthError('server_error')
+    throw new AuthError(resolveOAuthExchangeErrorCode(response.status, payload))
   }
 
   const accessToken = payload.access_token
