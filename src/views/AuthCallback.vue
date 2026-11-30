@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter, type LocationQueryValue } from 'vue-router'
 import { AuthError, exchangeOAuthCode, saveAuthSession } from '../services/authService'
 
 const route = useRoute()
 const router = useRouter()
 
-let exchangeStarted = false
+let isUnmounted = false
+
+onBeforeUnmount(() => {
+  isUnmounted = true
+})
 
 const extractSingleQueryParam = (
   value: LocationQueryValue | LocationQueryValue[] | undefined
@@ -15,6 +19,8 @@ const extractSingleQueryParam = (
 }
 
 const redirectToAuthError = async (error: unknown): Promise<void> => {
+  if (isUnmounted) return
+
   const message =
     error instanceof AuthError && error.message
       ? error.message
@@ -27,9 +33,6 @@ const redirectToAuthError = async (error: unknown): Promise<void> => {
 }
 
 onMounted(async () => {
-  if (exchangeStarted) return
-  exchangeStarted = true
-
   const code = extractSingleQueryParam(route.query.code)
   const legacyToken = extractSingleQueryParam(route.query.token)
   const name = extractSingleQueryParam(route.query.name)
@@ -50,7 +53,9 @@ onMounted(async () => {
         avatar,
         passport,
       })
-      await router.replace('/')
+      if (!isUnmounted) {
+        await router.replace('/')
+      }
     } catch (error: unknown) {
       await redirectToAuthError(error)
     }
@@ -72,7 +77,9 @@ onMounted(async () => {
     }
   }
 
-  await router.replace('/')
+  if (!isUnmounted) {
+    await router.replace('/')
+  }
 })
 </script>
 

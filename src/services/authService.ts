@@ -130,12 +130,9 @@ export function redirectToDiscordLogin(): void {
   window.location.href = `${getApiBaseUrl()}${API_ENDPOINTS.discordLogin}`
 }
 
-export async function exchangeOAuthCode(code: string): Promise<string> {
-  const trimmedCode = code.trim()
-  if (!trimmedCode) {
-    throw new AuthError('Código de autenticação ausente ou inválido.')
-  }
+const inFlightCodeExchanges = new Map<string, Promise<string>>()
 
+async function performOAuthCodeExchange(trimmedCode: string): Promise<string> {
   const apiBaseUrl = getApiBaseUrl()
 
   let response: Response
@@ -181,4 +178,23 @@ export async function exchangeOAuthCode(code: string): Promise<string> {
   }
 
   return accessToken.trim()
+}
+
+export async function exchangeOAuthCode(code: string): Promise<string> {
+  const trimmedCode = code.trim()
+  if (!trimmedCode) {
+    throw new AuthError('Código de autenticação ausente ou inválido.')
+  }
+
+  const existingExchange = inFlightCodeExchanges.get(trimmedCode)
+  if (existingExchange) {
+    return existingExchange
+  }
+
+  const exchangePromise = performOAuthCodeExchange(trimmedCode).finally(() => {
+    inFlightCodeExchanges.delete(trimmedCode)
+  })
+
+  inFlightCodeExchanges.set(trimmedCode, exchangePromise)
+  return exchangePromise
 }
