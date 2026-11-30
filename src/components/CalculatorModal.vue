@@ -13,6 +13,23 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const sanitizeDecimalWeight = (raw: string): string => {
+  let val = raw.replace(/[^0-9.,]/g, '').replace(',', '.')
+
+  const parts = val.split('.')
+  if (parts.length > 2) {
+    val = `${parts[0] ?? ''}.${parts.slice(1).join('')}`
+  }
+
+  return val
+}
+
+const parseNonNegativeDecimal = (raw: string): number | null => {
+  if (!raw || raw === '.') return null
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
 // === LÓGICA: TUNING ===
 const weightCurrent = ref<string>('')
 const weightMax = ref<string>('')
@@ -21,8 +38,10 @@ const customQty = ref<number>(0)
 
 onMounted(() => {
   try {
-    weightCurrent.value = localStorage.getItem(WEIGHT_CURRENT_KEY) || ''
-    weightMax.value = localStorage.getItem(WEIGHT_MAX_KEY) || ''
+    const rawCurrent = sanitizeDecimalWeight(localStorage.getItem(WEIGHT_CURRENT_KEY) || '')
+    const rawMax = sanitizeDecimalWeight(localStorage.getItem(WEIGHT_MAX_KEY) || '')
+    weightCurrent.value = parseNonNegativeDecimal(rawCurrent) !== null ? rawCurrent : ''
+    weightMax.value = parseNonNegativeDecimal(rawMax) !== null ? rawMax : ''
   } catch {
     // Ignora falha caso localStorage esteja bloqueado
   }
@@ -46,12 +65,7 @@ watch(weightMax, newVal => {
 
 const handleWeightInput = (e: Event, type: 'current' | 'max'): void => {
   if (!(e.target instanceof HTMLInputElement)) return
-  let val = e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.')
-
-  const parts = val.split('.')
-  if (parts.length > 2) {
-    val = `${parts[0] ?? ''}.${parts.slice(1).join('')}`
-  }
+  const val = sanitizeDecimalWeight(e.target.value)
 
   if (e.target.value !== val) {
     e.target.value = val
@@ -87,14 +101,17 @@ const tuningRem = computed(() => tuningQty.value % 99)
 const customPacks = computed(() => Math.floor(customQty.value / 99))
 const customRem = computed(() => customQty.value % 99)
 
+const parsedCurrentWeight = computed(() => parseNonNegativeDecimal(weightCurrent.value))
+const parsedMaxWeight = computed(() => parseNonNegativeDecimal(weightMax.value))
+const hasValidWeightSummary = computed(
+  () => parsedCurrentWeight.value !== null && parsedMaxWeight.value !== null && parsedMaxWeight.value > 0
+)
+
 const totalAddedWeight = computed(() => (tuningQty.value + customQty.value) * 0.05)
-const finalWeight = computed(() => {
-  const current = parseFloat(weightCurrent.value || '0')
-  return (Number.isFinite(current) ? current : 0) + totalAddedWeight.value
-})
+const finalWeight = computed(() => (parsedCurrentWeight.value ?? 0) + totalAddedWeight.value)
 const isOverweight = computed(() => {
-  const max = parseFloat(weightMax.value || '0')
-  return Number.isFinite(max) && max > 0 && finalWeight.value > max
+  const max = parsedMaxWeight.value
+  return max !== null && max > 0 && finalWeight.value > max
 })
 
 const handleClose = (): void => {
@@ -192,12 +209,12 @@ const handleClose = (): void => {
               <span v-else class="text-slate-400 opacity-50">Adicione itens para ver packs</span>
             </div>
 
-            <div v-if="weightCurrent && weightMax && (tuningQty > 0 || customQty > 0)" class="border-t border-slate-200 dark:border-[#1e2330] pt-2 mt-1 flex flex-col items-center gap-1">
+            <div v-if="hasValidWeightSummary && (tuningQty > 0 || customQty > 0)" class="border-t border-slate-200 dark:border-[#1e2330] pt-2 mt-1 flex flex-col items-center gap-1">
               <span class="text-[9px] font-bold uppercase tracking-widest text-slate-500">
                 Peso Add: <span class="text-slate-700 dark:text-gray-300">{{ totalAddedWeight.toFixed(2) }}kg</span>
               </span>
               <span class="text-[11px] font-black" :class="isOverweight ? 'text-red-500' : 'text-green-500 dark:text-green-400'">
-                Mochila: {{ finalWeight.toFixed(2) }}kg / {{ weightMax }}kg
+                Mochila: {{ finalWeight.toFixed(2) }}kg / {{ (parsedMaxWeight ?? 0).toFixed(2) }}kg
                 <span v-if="isOverweight" class="ml-1 uppercase tracking-widest text-[8px] bg-red-100 dark:bg-red-500/20 px-1.5 py-0.5 rounded border border-red-200 dark:border-red-500/50">Limite!</span>
               </span>
             </div>
