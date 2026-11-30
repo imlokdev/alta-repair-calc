@@ -125,10 +125,12 @@ export async function exchangeOAuthCode(code: string): Promise<string> {
     throw new AuthError('Código de autenticação ausente ou inválido.')
   }
 
+  const apiBaseUrl = getApiBaseUrl()
+
   let response: Response
   try {
     // Chamada pública: não envia header Authorization nem dispara fluxo global de 401
-    response = await fetch(`${getApiBaseUrl()}${API_ENDPOINTS.oauthExchange}`, {
+    response = await fetch(`${apiBaseUrl}${API_ENDPOINTS.oauthExchange}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
