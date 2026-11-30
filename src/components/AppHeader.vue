@@ -5,7 +5,6 @@ import {
   AUTH_UPDATED_EVENT,
   clearAuthSession,
   getAuthSession,
-  redirectToDiscordLogin,
 } from '../services/authService'
 
 const searchQuery = defineModel<string>('searchQuery')
@@ -14,10 +13,11 @@ defineProps<{
   isDarkMode: boolean;
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   (e: 'toggleTheme'): void;
   (e: 'openHistory'): void;
   (e: 'openCalculator'): void;
+  (e: 'login'): void;
 }>()
 
 const isAuthenticated = ref<boolean>(false)
@@ -44,7 +44,7 @@ onBeforeUnmount(() => {
 })
 
 const handleLogin = () => {
-  redirectToDiscordLogin()
+  emit('login')
 }
 
 const handleLogout = () => {

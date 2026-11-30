@@ -563,7 +563,7 @@ const handleLogin = () => {
       @updateQuantity="updateQuantity" @setQuantity="setQuantity" />
 
     <AppHeader v-model:searchQuery="searchQuery" :isDarkMode="isDarkMode" @toggleTheme="toggleTheme()"
-      @openHistory="showModal = true" @openCalculator="showCalculator = true" />
+      @openHistory="showModal = true" @openCalculator="showCalculator = true" @login="handleLogin" />
 
     <main class="flex-1 w-full max-w-7xl mx-auto px-4 flex flex-col gap-6 min-h-0">
 
