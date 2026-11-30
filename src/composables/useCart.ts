@@ -81,7 +81,7 @@ export function useCart() {
 
   const updateQuantity = (itemId: string, change: number): void => {
     const next = (quantities.value[itemId] ?? 0) + change
-    if (next >= 0) {
+    if (Number.isSafeInteger(next) && next >= 0) {
       quantities.value[itemId] = next
       if (itemId === GUINCHO_ITEM_ID && next === 0 && kmValue.value !== '') {
         kmValue.value = ''
@@ -90,7 +90,7 @@ export function useCart() {
   }
 
   const setQuantity = (itemId: string, value: number): void => {
-    if (value >= 0) {
+    if (Number.isSafeInteger(value) && value >= 0) {
       quantities.value[itemId] = value
       if (itemId === GUINCHO_ITEM_ID && value === 0 && kmValue.value !== '') {
         kmValue.value = ''
@@ -189,7 +189,10 @@ export function useCart() {
         if (Object.hasOwn(qtyRecord, item.id)) {
           const value = qtyRecord[item.id]
           if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-            sanitizedQuantities[item.id] = Math.floor(value)
+            const floored = Math.floor(value)
+            if (Number.isSafeInteger(floored)) {
+              sanitizedQuantities[item.id] = floored
+            }
           }
         }
       }
