@@ -184,6 +184,7 @@ export function useCart() {
       }
 
       const sanitizedQuantities: Record<string, number> = {}
+      let hasSelectedItems = false
       const qtyRecord = rawQuantities as Record<string, unknown>
       for (const item of mechanicsItems) {
         if (Object.hasOwn(qtyRecord, item.id)) {
@@ -192,9 +193,17 @@ export function useCart() {
             const floored = Math.floor(value)
             if (Number.isSafeInteger(floored)) {
               sanitizedQuantities[item.id] = floored
+              if (floored > 0) {
+                hasSelectedItems = true
+              }
             }
           }
         }
+      }
+
+      if (!hasSelectedItems) {
+        localStorage.removeItem(FAILED_CART_STORAGE_KEY)
+        return null
       }
 
       return {
