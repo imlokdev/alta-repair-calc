@@ -1,6 +1,8 @@
+const currencyFormatter = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
 export const formatCurrency = (value: number): string => {
-  return new Intl.NumberFormat('pt-BR', { 
-    minimumFractionDigits: 2, 
-    maximumFractionDigits: 2 
-  }).format(value);
-};
+  return currencyFormatter.format(value)
+}

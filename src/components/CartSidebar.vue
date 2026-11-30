@@ -107,8 +107,16 @@ const onBlur = (itemId: string, event: Event) => {
           <div class="flex items-center gap-2 pr-2 min-w-0">
             <span
               class="text-lg bg-white dark:bg-[#151822] w-8 h-8 flex items-center justify-center rounded-lg shadow-sm border border-slate-100 dark:border-transparent shrink-0 overflow-hidden">
-              <template v-if="item.icon.endsWith('.png')">
-                <img :src="item.icon" :alt="item.name" class="w-full h-full object-contain p-1" />
+              <template v-if="item.icon.includes('/') || item.icon.startsWith('data:')">
+                <img
+                  :src="item.icon"
+                  :alt="item.name"
+                  width="32"
+                  height="32"
+                  loading="lazy"
+                  decoding="async"
+                  class="w-full h-full object-contain p-1"
+                />
               </template>
               <template v-else>
                 {{ item.icon }}

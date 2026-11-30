@@ -1,46 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { preventInvalidChars } from '../utils/inputHelpers'
-// import { formatCurrency } from '../utils/formatters'
+
+const WEIGHT_CURRENT_KEY = 'alta_repair_weight_current'
+const WEIGHT_MAX_KEY = 'alta_repair_weight_max'
 
 defineProps<{
-  show: boolean;
+  show: boolean
 }>()
 
 const emit = defineEmits<{
-  (e: 'close'): void;
+  (e: 'close'): void
 }>()
-
-// === LÓGICA: CALCULADORA 15% ===
-const displayValue = ref<string>('')
-
-// const numericValue = computed(() => {
-//   const parsed = parseInt(displayValue.value.replace(/\D/g, ''), 10)
-//   return isNaN(parsed) ? 0 : parsed
-// })
-
-// const calcResult = computed(() => {
-//   return numericValue.value * 0.20
-// })
-
-// const handleCalcInput = (e: Event) => {
-//   const target = e.target as HTMLInputElement
-  
-//   // Limpeza agressiva: remove tudo que não for número (bloqueia e, +, - e pontuações)
-//   let rawVal = target.value.replace(/\D/g, '')
-  
-//   if (!rawVal) {
-//     displayValue.value = ''
-//     target.value = ''
-//     return
-//   }
-
-//   let val = parseInt(rawVal, 10)
-//   if (val > 999999) val = 999999
-  
-//   displayValue.value = new Intl.NumberFormat('pt-BR').format(val)
-//   target.value = displayValue.value 
-// }
 
 // === LÓGICA: TUNING ===
 const weightCurrent = ref<string>('')
@@ -49,43 +20,62 @@ const tuningQty = ref<number>(0)
 const customQty = ref<number>(0)
 
 onMounted(() => {
-  weightCurrent.value = localStorage.getItem('alta_repair_weight_current') || ''
-  weightMax.value = localStorage.getItem('alta_repair_weight_max') || ''
+  try {
+    weightCurrent.value = localStorage.getItem(WEIGHT_CURRENT_KEY) || ''
+    weightMax.value = localStorage.getItem(WEIGHT_MAX_KEY) || ''
+  } catch {
+    // Ignora falha caso localStorage esteja bloqueado
+  }
 })
 
-watch(weightCurrent, (newVal) => localStorage.setItem('alta_repair_weight_current', newVal))
-watch(weightMax, (newVal) => localStorage.setItem('alta_repair_weight_max', newVal))
+watch(weightCurrent, newVal => {
+  try {
+    localStorage.setItem(WEIGHT_CURRENT_KEY, newVal)
+  } catch {
+    // Ignora falha de storage
+  }
+})
 
-const handleWeightInput = (e: Event, type: 'current' | 'max') => {
-  const target = e.target as HTMLInputElement
-  let val = target.value.replace(/[^0-9.,]/g, '').replace(',', '.')
-  
+watch(weightMax, newVal => {
+  try {
+    localStorage.setItem(WEIGHT_MAX_KEY, newVal)
+  } catch {
+    // Ignora falha de storage
+  }
+})
+
+const handleWeightInput = (e: Event, type: 'current' | 'max'): void => {
+  if (!(e.target instanceof HTMLInputElement)) return
+  let val = e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.')
+
   const parts = val.split('.')
-  if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('')
-  
+  if (parts.length > 2) {
+    val = `${parts[0] ?? ''}.${parts.slice(1).join('')}`
+  }
+
   if (type === 'current') weightCurrent.value = val
   else weightMax.value = val
 }
 
-const updateQty = (type: 'tuning' | 'custom', change: number) => {
+const updateQty = (type: 'tuning' | 'custom', change: number): void => {
   if (type === 'tuning') {
     const next = tuningQty.value + change
-    if (next >= 0) tuningQty.value = next
+    if (Number.isSafeInteger(next) && next >= 0) tuningQty.value = next
   } else {
     const next = customQty.value + change
-    if (next >= 0) customQty.value = next
+    if (Number.isSafeInteger(next) && next >= 0) customQty.value = next
   }
 }
 
-const handleInputQty = (e: Event, type: 'tuning' | 'custom') => {
-  const target = e.target as HTMLInputElement
-  let val = parseInt(target.value.replace(/\D/g, ''), 10)
-  if (isNaN(val)) val = 0
-  
+const handleInputQty = (e: Event, type: 'tuning' | 'custom'): void => {
+  if (!(e.target instanceof HTMLInputElement)) return
+  const parsed = parseInt(e.target.value.replace(/\D/g, ''), 10)
+  const val = Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0
+
   if (type === 'tuning') tuningQty.value = val
   else customQty.value = val
-  
-  target.value = val.toString()
+
+  e.target.value = val.toString()
 }
 
 const tuningPacks = computed(() => Math.floor(tuningQty.value / 99))
@@ -94,15 +84,16 @@ const customPacks = computed(() => Math.floor(customQty.value / 99))
 const customRem = computed(() => customQty.value % 99)
 
 const totalAddedWeight = computed(() => (tuningQty.value + customQty.value) * 0.05)
-const finalWeight = computed(() => (parseFloat(weightCurrent.value || '0') + totalAddedWeight.value))
+const finalWeight = computed(() => {
+  const current = parseFloat(weightCurrent.value || '0')
+  return (Number.isFinite(current) ? current : 0) + totalAddedWeight.value
+})
 const isOverweight = computed(() => {
   const max = parseFloat(weightMax.value || '0')
-  return max > 0 && finalWeight.value > max
+  return Number.isFinite(max) && max > 0 && finalWeight.value > max
 })
 
-// === COMPARTILHADO ===
-const handleClose = () => {
-  displayValue.value = ''
+const handleClose = (): void => {
   tuningQty.value = 0
   customQty.value = 0
   emit('close')
@@ -123,33 +114,6 @@ const handleClose = () => {
       </div>
 
       <div class="flex-1 p-6 space-y-6 overflow-y-auto custom-scrollbar">
-
-        <!-- <div class="flex flex-col gap-4">
-          <div class="flex flex-col gap-2">
-            <label class="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-gray-500">Valor do Orçamento</label>
-            <input 
-              type="text" 
-              :value="displayValue"
-              @input="handleCalcInput"
-              placeholder="0"
-              class="w-full h-14 px-4 text-2xl font-black rounded-2xl bg-slate-50 dark:bg-[#0b0e14] border border-slate-200 dark:border-[#1e2330] text-slate-900 dark:text-white outline-none focus:border-[#ffca28] transition-all"
-            >
-          </div>
-
-          <div class="p-4 rounded-2xl bg-[#ffca28]/10 border border-[#ffca28]/20 flex items-center justify-between">
-            <span class="text-[10px] font-bold uppercase tracking-widest text-[#ffca28]">Parte da mecânica (20%)</span>
-            <span class="text-3xl font-black text-[#ffca28] tracking-tighter">
-              {{ formatCurrency(calcResult) }}
-            </span>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-4 py-1">
-          <div class="h-px bg-slate-200 dark:bg-[#1e2330] flex-1"></div>
-          <span class="text-[9px] font-bold uppercase tracking-widest text-slate-400">TUNING & CUSTOM</span>
-          <div class="h-px bg-slate-200 dark:bg-[#1e2330] flex-1"></div>
-        </div> -->
-
         <div class="flex flex-col gap-4">
           
           <div class="flex items-center justify-between bg-slate-50 dark:bg-[#0b0e14] p-3 rounded-xl border border-slate-200 dark:border-[#1e2330]">
@@ -236,14 +200,7 @@ const handleClose = () => {
           </div>
 
         </div>
-
       </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.no-spin-button::-webkit-outer-spin-button, 
-.no-spin-button::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.no-spin-button { -moz-appearance: textfield; }
-</style>

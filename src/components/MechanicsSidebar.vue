@@ -71,8 +71,16 @@ const { isOpen, togglePin } = useDrawer(
         <div class="flex items-center gap-3">
           <div
             class="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-lg bg-white dark:bg-[#151822] text-lg shadow-inner border border-slate-100 dark:border-transparent overflow-hidden">
-            <template v-if="item.icon.endsWith('.png')">
-              <img :src="item.icon" :alt="item.name" class="w-full h-full object-contain p-1" />
+            <template v-if="item.icon.includes('/') || item.icon.startsWith('data:')">
+              <img
+                :src="item.icon"
+                :alt="item.name"
+                width="32"
+                height="32"
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-contain p-1"
+              />
             </template>
             <template v-else>
               {{ item.icon }}
